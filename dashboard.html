@@ -707,30 +707,41 @@ async function renderStatsHRAdmin () {
     <div class="stat-card"><div class="stat-icon blue">${ic('users')}</div><div class="stat-info"><div class="stat-value" id="totalKaryw">—</div><div class="stat-label">Total Karyawan Aktif</div></div></div>
     <div class="stat-card"><div class="stat-icon green">${ic('check')}</div><div class="stat-info"><div class="stat-value" id="hadirToday">—</div><div class="stat-label">Hadir Hari Ini</div></div></div>
     <div class="stat-card"><div class="stat-icon yellow">${ic('clipboard')}</div><div class="stat-info"><div class="stat-value" id="izinToday">—</div><div class="stat-label">Izin / Cuti</div></div></div>
-    <div class="stat-card"><div class="stat-icon red">${ic('xcircle')}</div><div class="stat-info"><div class="stat-value" id="alphaToday">—</div><div class="stat-label">Tidak Hadir</div></div></div>
+    <div class="stat-card" title="Karyawan aktif yang hari ini belum punya catatan absensi, termasuk yang ditandai tidak hadir"><div class="stat-icon red">${ic('xcircle')}</div><div class="stat-info"><div class="stat-value" id="alphaToday">—</div><div class="stat-label">Belum Absen</div></div></div>
   `
   const today = tanggalLokal()
-  const { count: totalK } = await sb.from('karyawan').select('*', { count: 'exact', head: true }).eq('status', 'aktif')
-  document.getElementById('totalKaryw').textContent = totalK ?? '—'
 
+  // Daftar karyawan aktif diambil utuh (bukan sekadar count) karena angka
+  // "Belum Absen" dihitung dari selisih: aktif − hadir − izin/cuti. Dulu kartu
+  // keempat hanya menghitung baris berstatus 'tidak_hadir' — baris yang cuma
+  // ada kalau HR menandainya manual — sehingga selamanya 0 dan orang yang
+  // sekadar tidak masuk tidak terhitung di mana pun. Rumusnya kini sama
+  // dengan halaman Absensi supaya kedua halaman tak pernah berselisih lagi.
+  //
   // Cuti/izin yang disetujui TIDAK membuat baris di tabel absensi, jadi kalau
-  // hanya absensi yang dibaca, kartu "Izin / Cuti" selamanya 0. Keduanya
-  // digabung di sini — lihat catatan ambilCutiTanggal di hris-shared.js.
-  const [{ data: absensiData }, cutiMap] = await Promise.all([
+  // hanya absensi yang dibaca, kartu "Izin / Cuti" selamanya 0 — lihat
+  // catatan ambilCutiTanggal di hris-shared.js.
+  const [{ data: karAktif }, { data: absensiData }, cutiMap] = await Promise.all([
+    sb.from('karyawan').select('id').eq('status', 'aktif'),
     sb.from('absensi').select('karyawan_id,status').eq('tanggal', today),
     ambilCutiTanggal(sb, today)
   ])
+  const aktif = karAktif || []
+  document.getElementById('totalKaryw').textContent = aktif.length || '—'
+
   if (absensiData) {
     const sudahAbsen = new Set(absensiData.map(a => a.karyawan_id))
     const hadir = absensiData.filter(a => ['hadir','terlambat','pulang_awal'].includes(a.status)).length
     // Yang tercatat cuti di absensi + yang cutinya disetujui tapi belum ada
     // barisnya. Kalau orangnya ternyata tetap masuk, barisnya yang menang.
     const izin  = absensiData.filter(a => ['izin','cuti'].includes(a.status)).length
-                + [...cutiMap.keys()].filter(id => !sudahAbsen.has(id)).length
-    const alpha = absensiData.filter(a => a.status === 'tidak_hadir').length
+                + aktif.filter(k => !sudahAbsen.has(k.id) && cutiMap.has(k.id)).length
+    // Sisanya: belum absen sama sekali + yang ditandai tidak hadir. Keduanya
+    // disatukan supaya hadir + izin + belum selalu pas dengan total aktif.
+    const belum = Math.max(0, aktif.length - hadir - izin)
     document.getElementById('hadirToday').textContent = hadir
     document.getElementById('izinToday').textContent  = izin
-    document.getElementById('alphaToday').textContent = alpha
+    document.getElementById('alphaToday').textContent = belum
   }
 }
 

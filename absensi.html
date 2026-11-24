@@ -1037,7 +1037,10 @@ function updateAdminStats (list) {
   const hadir     = list.filter(a=>['hadir','terlambat','pulang_awal'].includes(a.status)).length
   const terlambat = list.filter(a=>a.status==='terlambat').length
   const izin      = list.filter(a=>['izin','cuti'].includes(a.status)).length
-  const belum     = list.filter(a=>a.status==='belum_absen').length
+  // Ikut menghitung yang ditandai 'tidak_hadir' manual oleh HR — kalau tidak,
+  // orang itu tak terhitung di kartu mana pun (hadir + izin + belum jadi tidak
+  // pas dengan jumlah karyawan aktif). Rumus yang sama dipakai di dashboard.
+  const belum     = list.filter(a=>['belum_absen','tidak_hadir'].includes(a.status)).length
   document.getElementById('adminStats').innerHTML = `
     <div class="stat-mini"><div class="stat-icon si-green"><svg class="ic" viewBox="0 0 24 24" style="color:#15803d"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg></div><div><div class="stat-val">${hadir}</div><div class="stat-lbl">Hadir</div></div></div>
     <div class="stat-mini"><div class="stat-icon si-yellow"><svg class="ic" viewBox="0 0 24 24" style="color:#a16207"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div><div><div class="stat-val">${terlambat}</div><div class="stat-lbl">Terlambat</div></div></div>
