@@ -94,6 +94,12 @@
     .badge.disetujui  { background:#dcfce7; color:#16a34a; }
     .badge.ditolak    { background:#fee2e2; color:#dc2626; }
     .badge.dibatalkan { background:#f1f5f9; color:var(--muted); }
+    .badge.belum      { background:#fee2e2; color:#dc2626; }
+    .saldo-sum   { font-size:.82rem; color:var(--muted); margin-bottom:.85rem; }
+    .saldo-sum b { color:var(--text, #122359); }
+    .msl-opt     { display:flex; gap:.5rem; align-items:flex-start; font-size:.84rem; font-weight:500; padding:.5rem 0; cursor:pointer; }
+    .msl-opt span{ color:var(--muted); font-weight:400; }
+    .msl-info    { background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; border-radius:8px; padding:.7rem .85rem; font-size:.82rem; line-height:1.5; }
 
     /* FILTER BAR */
     .filter-bar { display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; margin-bottom:1rem; }
@@ -332,6 +338,45 @@
   </div>
 </div>
 
+<!-- MODAL: Isi Saldo Massal (HR) -->
+<div class="modal-overlay" id="modalSaldoMassal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3><svg class="ic" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg> Isi Saldo Cuti Massal</h3>
+      <button class="modal-close" onclick="closeModal('modalSaldoMassal')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:.82rem;color:var(--muted);margin-bottom:.9rem;line-height:1.55;">
+        Mengisi saldo untuk <strong>semua karyawan aktif</strong> sekaligus. Dipakai terutama saat pergantian tahun &mdash; saldo cuti disimpan per tahun, jadi setiap 1 Januari saldo semua orang perlu dibuat ulang.
+      </p>
+      <div class="inp-row">
+        <div class="fg">
+          <label>Tahun *</label>
+          <input class="inp inp-full" type="number" id="mslTahun" min="2020" max="2100" onchange="hitungTargetMassal()">
+        </div>
+        <div class="fg">
+          <label>Saldo Awal (hari) *</label>
+          <input class="inp inp-full" type="number" id="mslJumlah" min="0">
+        </div>
+      </div>
+      <div class="fg">
+        <label>Jenis Cuti *</label>
+        <select class="inp inp-full" id="mslJenis" onchange="hitungTargetMassal()"></select>
+      </div>
+      <div class="fg">
+        <label>Cara mengisi *</label>
+        <label class="msl-opt"><input type="radio" name="mslMode" value="aman" checked onchange="hitungTargetMassal()"><span style="color:inherit;font-weight:500;">Hanya yang belum punya saldo<br><span>Saldo yang sudah ada sama sekali tidak disentuh.</span></span></label>
+        <label class="msl-opt"><input type="radio" name="mslMode" value="timpa" onchange="hitungTargetMassal()"><span style="color:inherit;font-weight:500;">Ganti saldo awal semua karyawan<br><span>Jumlah hari yang sudah terpakai tetap dipertahankan.</span></span></label>
+      </div>
+      <div class="msl-info" id="mslInfo">Memuat&hellip;</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn-secondary" onclick="closeModal('modalSaldoMassal')">Batal</button>
+      <button class="btn-primary" id="mslBtn" onclick="jalankanSaldoMassal()">Isi Saldo</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const SUPABASE_URL      = 'https://lguhgtzqcacqjkckcbth.supabase.co'
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxndWhndHpxY2FjcWprY2tjYnRoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIzNTIxNTIsImV4cCI6MjA5NzkyODE1Mn0.hJI-gtGnZvKdIeApSrszdXR9zJI70con4jUVfbuNDHk'
@@ -477,7 +522,8 @@ async function renderKaryawan () {
 async function renderHR (filter = {status:'', search:''}) {
   document.getElementById('topBc').textContent = 'Kelola pengajuan cuti semua karyawan'
   document.getElementById('topActions').innerHTML = `
-    <div style="display:flex;gap:.6rem;">
+    <div style="display:flex;gap:.6rem;flex-wrap:wrap;">
+      <button class="btn-secondary" onclick="openSaldoMassal()"><svg class="ic" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg> Isi Saldo Massal</button>
       <button class="btn-secondary" onclick="openModalSaldo()"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg> Atur Saldo</button>
     </div>`
 
@@ -538,6 +584,8 @@ async function renderHR (filter = {status:'', search:''}) {
       <div class="stat-card"><div class="stat-label">Dibatalkan</div><div class="stat-val c-blue">${dibatalkan}</div><div class="stat-sub">oleh karyawan</div></div>
     </div>
 
+    <div id="saldoHrWrap"></div>
+
     <div class="card">
       <div class="card-head"><h3><svg class="ic" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4M12 16h4M8 11h.01M8 16h.01"/></svg> Semua Pengajuan Cuti</h3></div>
       <div class="card-body" style="padding-bottom:.5rem;">
@@ -564,6 +612,10 @@ async function renderHR (filter = {status:'', search:''}) {
       </div>
     </div>`
 
+  // Sengaja dipanggil TANPA await: kartu sisa cuti mengisi dirinya sendiri
+  // setelah kerangka halaman tampil, supaya daftar pengajuan — yang jadi
+  // alasan utama HR membuka halaman ini — tidak ikut tertahan menunggunya.
+  renderSaldoHR()
 }
 
 // ====================================================
@@ -840,6 +892,241 @@ async function confirmAction () {
 }
 
 // ====================================================
+// HR: SISA CUTI SEMUA KARYAWAN
+// ====================================================
+// Sebelum ini HR cuma punya tombol "Atur Saldo" yang sifatnya TULIS SAJA:
+// tak ada satu pun layar yang memperlihatkan siapa punya sisa berapa, apalagi
+// siapa yang saldonya belum pernah diatur. Karyawan bisa melihat miliknya
+// sendiri; HR tidak bisa melihat siapa pun. Kartu di bawah ini menutup itu.
+let saldoTahunView  = TAHUN
+let saldoCariNama   = ''
+let saldoHanyaBelum = false
+let saldoBarisCache = []
+
+// Jumlah hari bawaan diambil dari pengaturan yang sama dengan yang dipakai
+// generator kontrak PKWT, supaya saldo di sistem dan angka di kontrak tidak
+// pernah berbeda. Hasilnya disimpan supaya tidak diambil berulang kali.
+let _hariCutiDefault = null
+async function hariCutiDefault () {
+  if (_hariCutiDefault !== null) return _hariCutiDefault
+  const { data } = await sb.from('pengaturan').select('nilai').eq('kunci', 'cuti_tahunan_hari').maybeSingle()
+  const n = parseInt(data && data.nilai)
+  _hariCutiDefault = isNaN(n) ? 12 : n
+  return _hariCutiDefault
+}
+
+async function renderSaldoHR () {
+  const wrap = document.getElementById('saldoHrWrap')
+  if (!wrap) return
+
+  // Hanya jenis yang memang memotong saldo. Menampilkan WFH/Izin di sini cuma
+  // memancing HR mengisi angka yang tak pernah dipakai -- dan angka itu
+  // berbahaya: begitu saldonya terisi, jenis yang seharusnya bebas ikut
+  // terpotong. Alasan yang sama dengan dropdown di modal "Atur Saldo".
+  const jenisBersaldo = jenisCutiList.filter(j => j.pakai_saldo !== false)
+  const aktif = allKaryawan.filter(k => k.status === 'aktif')
+
+  const { data: saldos, error } = await sb.from('saldo_cuti')
+    .select('karyawan_id, jenis_cuti_id, saldo_awal, terpakai')
+    .eq('tahun', saldoTahunView)
+  if (error) { wrap.innerHTML = ''; toast('Gagal memuat saldo cuti', 'error'); return }
+
+  const peta = new Map()
+  ;(saldos || []).forEach(s => peta.set(s.karyawan_id + '|' + s.jenis_cuti_id, s))
+
+  // Satu baris per karyawan per jenis cuti bersaldo. Saat ini hanya "Cuti
+  // Tahunan" yang memotong saldo, jadi praktisnya satu baris per orang.
+  saldoBarisCache = []
+  aktif.forEach(k => jenisBersaldo.forEach(j => {
+    const s = peta.get(k.id + '|' + j.id)
+    saldoBarisCache.push({
+      karyawan: k, jenis: j, ada: !!s,
+      awal:  s ? (s.saldo_awal || 0) : null,
+      pakai: s ? (s.terpakai   || 0) : null
+    })
+  }))
+
+  const belum = saldoBarisCache.filter(b => !b.ada).length
+  const sudah = saldoBarisCache.length - belum
+
+  let opsiTahun = ''
+  for (let t = TAHUN + 1; t >= TAHUN - 2; t--) {
+    opsiTahun += `<option value="${t}" ${t === saldoTahunView ? 'selected' : ''}>${t}</option>`
+  }
+
+  wrap.innerHTML = `
+    <div class="card" style="margin-bottom:1.25rem;">
+      <div class="card-head">
+        <h3><svg class="ic" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg> Sisa Cuti Karyawan</h3>
+        <select class="inp inp-sm" id="saldoTahunView" onchange="gantiTahunSaldo(this.value)" style="max-width:110px;">${opsiTahun}</select>
+      </div>
+      <div class="card-body" style="padding-bottom:.5rem;">
+        <div class="saldo-sum">Tahun ${saldoTahunView}: <b>${aktif.length}</b> karyawan aktif &middot; <b>${sudah}</b> sudah diatur &middot; <b class="${belum ? 'c-red' : ''}">${belum}</b> belum diatur</div>
+        <div class="filter-bar">
+          <input class="inp inp-sm" type="text" placeholder="Cari nama atau NIK..." id="saldoCari"
+            value="${escHtml(saldoCariNama)}" oninput="saldoCariNama = this.value; isiTabelSaldo()" style="min-width:200px;">
+          <label style="display:flex;align-items:center;gap:.45rem;font-size:.82rem;cursor:pointer;">
+            <input type="checkbox" id="saldoBelumOnly" ${saldoHanyaBelum ? 'checked' : ''}
+              onchange="saldoHanyaBelum = this.checked; isiTabelSaldo()"> Hanya yang belum diatur
+          </label>
+        </div>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr><th>Karyawan</th><th>Jenis</th><th style="text-align:center;">Saldo Awal</th><th style="text-align:center;">Terpakai</th><th style="text-align:center;">Sisa</th><th>Aksi</th></tr>
+          </thead>
+          <tbody id="saldoHrBody"></tbody>
+        </table>
+      </div>
+    </div>`
+  isiTabelSaldo()
+}
+
+// Hanya mengisi ulang tbody dari cache -- tidak mengambil data lagi, supaya
+// mengetik di kotak cari tidak memicu query dan tidak membuat kursor lompat.
+function isiTabelSaldo () {
+  const body = document.getElementById('saldoHrBody')
+  if (!body) return
+
+  let tampil = saldoBarisCache
+  if (saldoCariNama) {
+    const q = saldoCariNama.toLowerCase()
+    tampil = tampil.filter(b => (b.karyawan.nama_lengkap || '').toLowerCase().includes(q)
+                             || (b.karyawan.nik || '').toLowerCase().includes(q))
+  }
+  if (saldoHanyaBelum) tampil = tampil.filter(b => !b.ada)
+
+  // Yang belum diatur didahulukan -- itulah yang perlu ditindaklanjuti.
+  // (sort JS stabil, urutan nama di dalam tiap kelompok tetap utuh)
+  tampil = tampil.slice().sort((a, b) => (a.ada === b.ada) ? 0 : (a.ada ? 1 : -1))
+
+  body.innerHTML = tampil.length ? tampil.map(b => {
+    const sisa  = b.ada ? (b.awal - b.pakai) : null
+    const warna = !b.ada ? '' : (sisa <= 0 ? 'c-red' : (sisa <= 2 ? 'c-yellow' : 'c-green'))
+    return `
+      <tr>
+        <td>
+          <div style="font-weight:600">${escHtml(b.karyawan.nama_lengkap || '\u2014')}</div>
+          <div style="font-size:.75rem;color:var(--muted)">${escHtml(b.karyawan.nik || '')}</div>
+        </td>
+        <td>${escHtml(b.jenis.nama)}</td>
+        <td style="text-align:center;">${b.ada ? b.awal : '\u2014'}</td>
+        <td style="text-align:center;">${b.ada ? b.pakai : '\u2014'}</td>
+        <td style="text-align:center;">${b.ada ? `<strong class="${warna}">${sisa}</strong>` : '<span class="badge belum">Belum diatur</span>'}</td>
+        <td><button class="btn-sm" onclick="aturSaldoUntuk('${b.karyawan.id}','${b.jenis.id}')"><svg class="ic" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg> ${b.ada ? 'Ubah' : 'Atur'}</button></td>
+      </tr>`
+  }).join('') : '<tr class="empty-row"><td colspan="6">Tidak ada karyawan yang cocok</td></tr>'
+}
+
+function gantiTahunSaldo (v) {
+  saldoTahunView = parseInt(v) || TAHUN
+  renderSaldoHR()
+}
+
+// Membuka modal "Atur Saldo" yang sudah ada, tapi terisi untuk baris yang diklik.
+async function aturSaldoUntuk (karyawanId, jenisId) {
+  await openModalSaldo()
+  const b = saldoBarisCache.find(x => x.karyawan.id === karyawanId && x.jenis.id === jenisId)
+  document.getElementById('saldoKaryawan').value = karyawanId
+  document.getElementById('saldoJenis').value    = jenisId
+  document.getElementById('saldoTahun').value    = saldoTahunView
+  document.getElementById('saldoJumlah').value   = (b && b.ada) ? b.awal : await hariCutiDefault()
+}
+
+// ====================================================
+// HR: ISI SALDO MASSAL (pergantian tahun)
+// ====================================================
+let _mslTarget = null
+
+async function openSaldoMassal () {
+  const jenisBersaldo = jenisCutiList.filter(j => j.pakai_saldo !== false)
+  document.getElementById('mslJenis').innerHTML =
+    jenisBersaldo.map(j => `<option value="${j.id}">${escHtml(j.nama)}</option>`).join('')
+
+  // November/Desember hampir pasti sedang menyiapkan tahun depan; selain itu
+  // yang dimaksud biasanya tahun berjalan.
+  document.getElementById('mslTahun').value  = (new Date().getMonth() >= 10) ? TAHUN + 1 : TAHUN
+  document.getElementById('mslJumlah').value = await hariCutiDefault()
+  const radioAman = document.querySelector('input[name="mslMode"][value="aman"]')
+  if (radioAman) radioAman.checked = true
+
+  openModal('modalSaldoMassal')
+  hitungTargetMassal()
+}
+
+// Menghitung berapa orang yang akan terkena SEBELUM tombol ditekan. Tanpa ini
+// HR menekan tombol massal tanpa tahu apa yang akan terjadi.
+async function hitungTargetMassal () {
+  const info = document.getElementById('mslInfo')
+  const btn  = document.getElementById('mslBtn')
+  if (!info || !btn) return
+
+  const tahun   = parseInt(document.getElementById('mslTahun').value)
+  const jenisId = document.getElementById('mslJenis').value
+  const modeEl  = document.querySelector('input[name="mslMode"]:checked')
+  const mode    = modeEl ? modeEl.value : 'aman'
+
+  _mslTarget = null
+  if (!tahun || !jenisId) { info.textContent = 'Lengkapi tahun dan jenis cuti dulu.'; btn.disabled = true; return }
+
+  info.textContent = 'Menghitung\u2026'
+  btn.disabled = true
+
+  const aktif = allKaryawan.filter(k => k.status === 'aktif')
+  const { data, error } = await sb.from('saldo_cuti')
+    .select('karyawan_id, terpakai')
+    .eq('tahun', tahun).eq('jenis_cuti_id', jenisId)
+  if (error) { info.textContent = 'Gagal memeriksa saldo yang sudah ada.'; return }
+
+  const sudah        = new Set((data || []).map(s => s.karyawan_id))
+  const terpakaiLama = new Map((data || []).map(s => [s.karyawan_id, s.terpakai || 0]))
+  const belum        = aktif.filter(k => !sudah.has(k.id)).length
+  const jumlahKena   = (mode === 'aman') ? belum : aktif.length
+
+  _mslTarget = { tahun, jenisId, mode, aktif, sudah, terpakaiLama }
+
+  info.innerHTML = (mode === 'aman')
+    ? `<b>${belum}</b> dari ${aktif.length} karyawan aktif belum punya saldo ${tahun} dan akan dibuatkan. ${aktif.length - belum} yang sudah ada tidak disentuh.`
+    : `Saldo awal <b>${aktif.length}</b> karyawan aktif akan diganti untuk tahun ${tahun}. Hari yang sudah terpakai tetap dipertahankan.`
+
+  btn.disabled    = (jumlahKena === 0)
+  btn.textContent = (jumlahKena === 0) ? 'Tidak ada yang perlu diisi' : `Isi Saldo (${jumlahKena} karyawan)`
+}
+
+async function jalankanSaldoMassal () {
+  const jumlah = parseInt(document.getElementById('mslJumlah').value)
+  if (isNaN(jumlah) || jumlah < 0) { toast('Isi jumlah hari dengan benar', 'error'); return }
+  if (!_mslTarget) { toast('Lengkapi pilihan dulu', 'error'); return }
+
+  const t = _mslTarget
+  const sasaran = (t.mode === 'aman') ? t.aktif.filter(k => !t.sudah.has(k.id)) : t.aktif
+  if (!sasaran.length) { toast('Tidak ada yang perlu diisi'); return }
+
+  const rows = sasaran.map(k => ({
+    karyawan_id:   k.id,
+    jenis_cuti_id: t.jenisId,
+    tahun:         t.tahun,
+    saldo_awal:    jumlah,
+    // Hari yang sudah terpakai TIDAK direset. Mengganti jatah bukan berarti
+    // menghapus cuti yang sudah terlanjur diambil.
+    terpakai:      t.terpakaiLama.get(k.id) || 0
+  }))
+
+  const btn = document.getElementById('mslBtn')
+  btn.disabled = true; btn.textContent = 'Menyimpan\u2026'
+  const { error } = await sb.from('saldo_cuti')
+    .upsert(rows, { onConflict: 'karyawan_id,jenis_cuti_id,tahun', ignoreDuplicates: t.mode === 'aman' })
+  btn.disabled = false
+
+  if (error) { toast('Gagal mengisi saldo: ' + error.message, 'error'); hitungTargetMassal(); return }
+  toast(`Saldo ${t.tahun} terisi untuk ${rows.length} karyawan`)
+  closeModal('modalSaldoMassal')
+  saldoTahunView = t.tahun
+  renderSaldoHR()
+}
+
+// ====================================================
 // HR: Atur Saldo
 // ====================================================
 async function openModalSaldo () {
@@ -870,17 +1157,28 @@ async function saveSaldo () {
     toast('Lengkapi semua field','error'); return
   }
 
+  // Ambil dulu berapa hari yang SUDAH terpakai. Dulu baris ini selalu ditulis
+  // terpakai: 0, jadi sekadar membetulkan jatah seseorang diam-diam menghapus
+  // cuti yang sudah dia ambil -- saldonya kembali penuh seolah belum pernah
+  // cuti. Mengganti jatah bukan berarti membatalkan cuti yang sudah lewat.
+  const { data: lama } = await sb.from('saldo_cuti')
+    .select('terpakai')
+    .eq('karyawan_id', karyawanId).eq('jenis_cuti_id', jenisId).eq('tahun', tahun)
+    .maybeSingle()
+
   const { error } = await sb.from('saldo_cuti').upsert({
     karyawan_id: karyawanId,
     jenis_cuti_id: jenisId,
     tahun,
     saldo_awal: jumlah,
-    terpakai: 0
+    terpakai: (lama && lama.terpakai) || 0
   }, { onConflict: 'karyawan_id,jenis_cuti_id,tahun', ignoreDuplicates: false })
 
   if (error) { toast('Gagal simpan saldo: '+error.message,'error'); return }
   toast('Saldo cuti berhasil diatur')
   closeModal('modalSaldo')
+  // Kartu "Sisa Cuti Karyawan" ikut disegarkan supaya angkanya tidak basi.
+  if (document.getElementById('saldoHrWrap')) renderSaldoHR()
 }
 
 // ====================================================
@@ -904,7 +1202,7 @@ async function init () {
   const [{ data: k }, { data: jenis }, { data: karyawans }, { data: libur }] = await Promise.all([
     sb.from('karyawan').select('*').eq('id', session.user.id).single(),
     sb.from('jenis_cuti').select('*').eq('aktif', true).order('nama'),
-    sb.from('karyawan').select('id,nama_lengkap').order('nama_lengkap'),
+    sb.from('karyawan').select('id,nama_lengkap,nik,status').order('nama_lengkap'),
     sb.from('hari_libur').select('tanggal')
   ])
 
