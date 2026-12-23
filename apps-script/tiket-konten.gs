@@ -375,21 +375,18 @@ function perluKirim_(t, daftar, hariIni, jam, pengelola) {
     return keluar;
   }
 
-  if (!pic || !email) {
-    const k = pic ? 'Email PIC belum ada: ' + pic : 'Belum ada PIC';
-    if (belum(k)) {
-      keluar.push({ ke: pengelola, sapa: '', jenis: pic ? 'Email PIC belum ada' : 'Tiket belum punya PIC',
-        pesan: pic ? 'PIC tiket ini (' + pic + ') belum punya email di tab PIC, jadi belum bisa dikabari.'
-          : 'Tiket ini belum punya PIC. Pilih PIC di sheet supaya tugasnya terkirim.', catat: [k] });
-    }
-    return keluar;
-  }
+  // Tanpa PIC atau tanpa email PIC, semua info dialihkan ke pengelola supaya tidak hilang.
+  // Catatannya dibedakan, jadi PIC tetap dikabari begitu emailnya diisi.
+  const alih = !email, ke = email || pengelola, sapa = alih ? '' : pic;
+  const siapa = alih ? (pic || 'tanpa PIC') + ' lewat pengelola' : pic;
+  const titip = !alih ? '' : pic ? '\nPIC tiket ini (' + pic + ') belum punya email di tab PIC. Tolong teruskan kepadanya.'
+    : '\nTiket ini belum punya PIC. Pilih PIC di sheet supaya tugasnya terkirim.';
 
   if (status === 'Selesai') { // selesai tanpa link hasil
-    const k = 'Link hasil belum diisi: ' + pic + (n ? ', revisi ' + n : '');
+    const k = 'Link hasil belum diisi: ' + siapa + (n ? ', revisi ' + n : '');
     if (belum(k)) {
-      keluar.push({ ke: email, sapa: pic, jenis: 'Link hasil belum diisi',
-        pesan: 'Tiket ini sudah ditandai Selesai, tetapi Link hasil masih kosong. Pemohon baru dikabari setelah link diisi.',
+      keluar.push({ ke: ke, sapa: sapa, jenis: 'Link hasil belum diisi',
+        pesan: 'Tiket ini sudah ditandai Selesai, tetapi Link hasil masih kosong. Pemohon baru dikabari setelah link diisi.' + titip,
         catat: [k] });
     }
     return keluar;
@@ -397,18 +394,19 @@ function perluKirim_(t, daftar, hariIni, jam, pengelola) {
 
   const sisa = selisihHari_(hariIni, t['Deadline']);
   const tahap = isNaN(sisa) ? '' : tahap_(sisa);
-  const kTahap = tahap ? tahap + ': ' + pic + ', ' + t['Deadline'] : '';
-  const kBaru = 'Tugas baru: ' + pic;
-  const kRevisi = 'Revisi ' + n + ': ' + pic;
+  const kTahap = tahap ? tahap + ': ' + siapa + ', ' + t['Deadline'] : '';
+  const kBaru = !alih ? 'Tugas baru: ' + pic : pic ? 'Email PIC belum ada: ' + pic : 'Belum ada PIC';
+  const kRevisi = 'Revisi ' + n + ': ' + siapa;
   if (belum(kBaru)) {
-    keluar.push({ ke: email, sapa: pic, jenis: 'Tugas baru', pesan: 'Ada tiket konten baru untuk Anda.' +
-      (tahap ? ' Perhatikan: ' + tahap.toLowerCase() + '.' : ''),
+    keluar.push({ ke: ke, sapa: sapa, jenis: !alih ? 'Tugas baru' : pic ? 'Email PIC belum ada' : 'Tiket belum punya PIC',
+      pesan: (alih ? 'Ada tiket konten yang perlu diteruskan.' : 'Ada tiket konten baru untuk Anda.') +
+      (tahap ? ' Perhatikan: ' + tahap.toLowerCase() + '.' : '') + titip,
       catat: [kBaru].concat(kTahap || [], status === 'Revisi' ? kRevisi : []) });
   } else if (status === 'Revisi' && belum(kRevisi)) {
-    keluar.push({ ke: email, sapa: pic, jenis: 'Revisi', pesan: 'Pemohon meminta revisi.' +
-      (n ? '\nCatatan: ' + t['Catatan revisi'].split('\n').pop() : ''), catat: [kRevisi] });
+    keluar.push({ ke: ke, sapa: sapa, jenis: 'Revisi', pesan: 'Pemohon meminta revisi.' +
+      (n ? '\nCatatan: ' + t['Catatan revisi'].split('\n').pop() : '') + titip, catat: [kRevisi] });
   } else if (kTahap && jam >= JAM_PENGINGAT && belum(kTahap)) {
-    keluar.push({ ke: email, sapa: pic, jenis: tahap, pesan: tahap + ' untuk tiket ini.', catat: [kTahap] });
+    keluar.push({ ke: ke, sapa: sapa, jenis: tahap, pesan: tahap + ' untuk tiket ini.' + titip, catat: [kTahap] });
   }
   return keluar;
 }
