@@ -138,6 +138,7 @@
     .rinci dd { white-space:pre-wrap; overflow-wrap:anywhere; }
     a.btn-sm { display:inline-block; text-decoration:none; color:var(--primary); }
     [hidden] { display:none !important; }
+    @media (min-width:769px) { #panelDaftar th, #panelDaftar td { padding-left:.6rem; padding-right:.6rem; } }
     @media (max-width:768px) { .ukuran { grid-template-columns:1fr; } .rinci { grid-template-columns:1fr; gap:.15rem; } .rinci dd { margin-bottom:.6rem; } }
   </style>
   <link rel="stylesheet" href="hris.css">
@@ -266,7 +267,7 @@
         <button class="btn-secondary" id="btnMuat" type="button">Muat ulang</button>
       </div>
       <div class="card"><div class="tbl-wrap"><table>
-        <thead><tr><th>ID</th><th>Judul</th><th>Pemohon</th><th>PIC</th><th>Prioritas</th><th>Deadline</th><th>Status</th><th>Hasil</th><th>Detail</th></tr></thead>
+        <thead><tr><th>Judul</th><th>Pemohon</th><th>PIC</th><th>Prioritas</th><th>Deadline</th><th>Status</th><th>Hasil</th><th>Detail</th></tr></thead>
         <tbody id="baris"></tbody>
       </table></div></div>
     </section>
@@ -348,7 +349,7 @@ async function api(aksi, data) {
 
 async function muat() {
   el('btnMuat').disabled = true
-  if (!tiket.length) el('baris').innerHTML = '<tr class="empty-row"><td colspan="9">Memuat tiket…</td></tr>'
+  if (!tiket.length) el('baris').innerHTML = '<tr class="empty-row"><td colspan="8">Memuat tiket…</td></tr>'
   try {
     const h = await api('muat')
     tiket = h.tiket
@@ -494,8 +495,7 @@ function gambarDaftar() {
     .sort((a, b) => tabAktif === 'selesai' ? nomor(b) - nomor(a)
       : a.deadline.localeCompare(b.deadline) || (URUT[a.prioritas] ?? 2) - (URUT[b.prioritas] ?? 2))
   el('baris').innerHTML = lihat.length ? lihat.map(t => `<tr>
-      <td style="white-space:nowrap">${escHtml(t.id)}</td>
-      <td style="font-weight:600">${escHtml(t.judul)}</td>
+      <td><div><strong style="font-weight:600">${escHtml(t.judul)}</strong><div style="font-size:.75rem;color:var(--muted)">${escHtml(t.id)}</div></div></td>
       <td><div>${escHtml(t.nama)}<div style="font-size:.75rem;color:var(--muted)">${escHtml(t.divisi)}</div></div></td>
       <td>${escHtml(t.pic || 'Belum ada')}</td>
       <td>${escHtml(t.prioritas)}</td>
@@ -504,7 +504,7 @@ function gambarDaftar() {
       <td>${tombolHasil(t)}</td>
       <td><button class="btn-sm" type="button" data-detail="${escHtml(t.id)}">Lihat</button></td>
     </tr>`).join('')
-    : `<tr class="empty-row"><td colspan="9">${el('pesanMuat').textContent ? 'Tiket belum bisa ditampilkan.' : q || saya ? 'Tidak ada tiket yang cocok.' : tabAktif === 'selesai' ? 'Belum ada tiket selesai.' : 'Tidak ada tiket berjalan.'}</td></tr>`
+    : `<tr class="empty-row"><td colspan="8">${el('pesanMuat').textContent ? 'Tiket belum bisa ditampilkan.' : q || saya ? 'Tidak ada tiket yang cocok.' : tabAktif === 'selesai' ? 'Belum ada tiket selesai.' : 'Tidak ada tiket berjalan.'}</td></tr>`
 }
 el('baris').addEventListener('click', e => { const b = e.target.closest('[data-detail]'); if (b) bukaDetail(b.dataset.detail) })
 
