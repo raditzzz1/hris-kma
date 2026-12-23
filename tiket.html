@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Buka koneksi ke Supabase lebih awal: jabat tangan TCP+TLS berjalan
+       sambil HTML & skrip masih diurai, jadi query pertama tak menunggunya. -->
+  <link rel="preconnect" href="https://lguhgtzqcacqjkckcbth.supabase.co" crossorigin>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#004499">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <title>Request Konten — HRIS PT KMA</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="auth-guard.js"></script>
+  <script src="hris-shared.js"></script>
+  <script src="notify.js"></script>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    :root { --primary:#1d4ed8; --primary-dk:#1e3a8a; --sidebar-w:240px; --bg:#f1f5f9; --card:#fff; --text:#0f172a; --muted:#64748b; --border:#e2e8f0; --radius:12px; }
+    body { font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+
+    .sidebar { position:fixed; left:0; top:0; bottom:0; width:var(--sidebar-w); background:var(--primary-dk); color:white; display:flex; flex-direction:column; z-index:100; }
+    .sidebar-brand { padding:1.25rem; border-bottom:1px solid rgba(255,255,255,.08); }
+    .logo-row { display:flex; align-items:center; gap:.6rem; }
+    .logo-icon { width:36px; height:36px; background:rgba(255,255,255,.12); border-radius:10px; display:grid; place-items:center; font-size:1.1rem; }
+    .logo-text { font-size:.82rem; font-weight:700; line-height:1.3; }
+    .logo-sub  { font-size:.68rem; opacity:.5; }
+    .sidebar-nav { flex:1; overflow-y:auto; padding:.75rem 0; }
+    .nav-label { font-size:.65rem; font-weight:600; letter-spacing:1px; text-transform:uppercase; opacity:.4; padding:.75rem 1.25rem .4rem; }
+    .nav-item { display:flex; align-items:center; gap:.75rem; padding:.65rem 1.25rem; font-size:.875rem; font-weight:500; color:rgba(255,255,255,.7); text-decoration:none; cursor:pointer; transition:background .15s; position:relative; }
+    .nav-item:hover { background:rgba(255,255,255,.07); color:white; }
+    .nav-item.active { background:rgba(255,255,255,.12); color:white; }
+    .nav-item.active::before { content:''; position:absolute; left:0; top:0; bottom:0; width:3px; background:#60a5fa; border-radius:0 2px 2px 0; }
+    .nav-icon { font-size:1rem; width:20px; text-align:center; }
+    .soon { margin-left:auto; font-size:.62rem; background:rgba(255,255,255,.08); padding:1px 6px; border-radius:4px; opacity:.6; }
+    .sidebar-footer { padding:1rem 1.25rem; border-top:1px solid rgba(255,255,255,.08); }
+    .sidebar-user { display:flex; align-items:center; gap:.7rem; }
+    .s-av { width:34px; height:34px; border-radius:50%; background:rgba(255,255,255,.15); display:grid; place-items:center; font-size:.9rem; font-weight:600; }
+    .u-name { font-size:.82rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .u-role { font-size:.7rem; opacity:.5; }
+    .btn-lo { background:none; border:none; color:rgba(255,255,255,.4); cursor:pointer; font-size:1rem; }
+    .btn-lo:hover { color:#f87171; }
+
+    .main-wrap { margin-left:var(--sidebar-w); min-height:100vh; display:flex; flex-direction:column; }
+    .top-bar { height:64px; background:white; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; padding:0 1.75rem; position:sticky; top:0; z-index:50; }
+    .top-bar h1 { font-size:1.1rem; font-weight:700; }
+    .bc { font-size:.75rem; color:var(--muted); }
+    .main { flex:1; padding:1.75rem; }
+
+    .card { background:var(--card); border-radius:var(--radius); border:1px solid var(--border); }
+    .card-head { display:flex; align-items:center; justify-content:space-between; padding:1rem 1.25rem; border-bottom:1px solid var(--border); }
+    .card-head h3 { font-size:.9rem; font-weight:700; }
+    .card-body { padding:1.25rem; }
+
+    /* TABEL */
+    .tbl-wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:.875rem; }
+    th { padding:.65rem 1rem; text-align:left; font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.6px; color:var(--muted); background:#f8fafc; border-bottom:1px solid var(--border); white-space:nowrap; }
+    td { padding:.75rem 1rem; border-bottom:1px solid var(--border); }
+    tr:last-child td { border-bottom:none; }
+    tr:hover td { background:#fafafa; }
+    .empty-row td { text-align:center; padding:2rem; color:var(--muted); }
+
+    .badge { display:inline-flex; align-items:center; padding:2px 10px; border-radius:99px; font-size:.72rem; font-weight:700; }
+    .filter-bar { display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; margin-bottom:1rem; }
+    .inp { padding:.55rem .85rem; border:1.5px solid var(--border); border-radius:9px; font-size:.875rem; color:var(--text); outline:none; transition:border-color .2s; background:white; }
+    .inp:focus { border-color:var(--primary); }
+    .inp-sm { padding:.45rem .75rem; font-size:.82rem; }
+    .inp-full { width:100%; }
+
+    .btn-primary { display:inline-flex; align-items:center; gap:.4rem; padding:.6rem 1.1rem; background:var(--primary); color:white; border:none; border-radius:9px; font-size:.875rem; font-weight:600; cursor:pointer; transition:opacity .2s; }
+    .btn-primary:hover { opacity:.9; }
+    .btn-secondary { display:inline-flex; align-items:center; gap:.4rem; padding:.55rem 1rem; background:white; color:var(--text); border:1.5px solid var(--border); border-radius:9px; font-size:.82rem; font-weight:600; cursor:pointer; transition:all .15s; }
+    .btn-secondary:hover { border-color:var(--primary); color:var(--primary); }
+    .btn-sm { padding:.3rem .7rem; font-size:.75rem; border-radius:7px; border:1px solid var(--border); background:white; cursor:pointer; transition:all .15s; white-space:nowrap; }
+    .btn-sm:hover { border-color:var(--primary); color:var(--primary); }
+    .btn-sm.del:hover { border-color:#ef4444; color:#ef4444; }
+
+    .tabs { display:flex; gap:.25rem; margin-bottom:1.25rem; background:white; border:1px solid var(--border); border-radius:10px; padding:.35rem; width:fit-content; }
+    .tab-btn { padding:.45rem 1rem; border-radius:7px; border:none; cursor:pointer; font-size:.82rem; font-weight:600; background:none; color:var(--muted); transition:all .15s; }
+    .tab-btn.active { background:var(--primary); color:white; }
+
+    .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; place-items:center; z-index:1000; padding:1rem; overflow-y:auto; }
+    .modal-overlay.open { display:grid; }
+    .modal { background:white; border-radius:var(--radius); width:100%; max-width:540px; box-shadow:0 20px 60px rgba(0,0,0,.15); }
+    .modal-lg { max-width:680px; }
+    .modal-head { display:flex; align-items:center; justify-content:space-between; padding:1.1rem 1.4rem; border-bottom:1px solid var(--border); }
+    .modal-head h3 { font-size:1rem; font-weight:700; }
+    .modal-close { background:none; border:none; font-size:1.25rem; cursor:pointer; color:var(--muted); }
+    .modal-body { padding:1.4rem; max-height:70vh; overflow-y:auto; }
+    .modal-foot { padding:.9rem 1.4rem; border-top:1px solid var(--border); display:flex; justify-content:flex-end; gap:.6rem; }
+
+    .fg { margin-bottom:.9rem; }
+    .fg label { display:block; font-size:.78rem; font-weight:600; color:var(--muted); margin-bottom:.35rem; }
+    .inp-row { display:grid; grid-template-columns:1fr 1fr; gap:.75rem; }
+    textarea.inp { resize:vertical; min-height:70px; }
+    .info-box { background:#eff6ff; border:1px solid #bfdbfe; border-radius:9px; padding:.75rem 1rem; font-size:.82rem; color:#1e40af; margin-bottom:1rem; line-height:1.6; }
+
+    #toast { position:fixed; bottom:1.5rem; right:1.5rem; padding:.75rem 1.25rem; border-radius:10px; font-size:.875rem; font-weight:500; color:white; z-index:9999; display:none; }
+    #toast.success { background:#16a34a; }
+    #toast.error   { background:#dc2626; }
+    #lo { position:fixed; inset:0; background:white; display:grid; place-items:center; z-index:9999; }
+    .spin { width:36px; height:36px; border:3px solid #e2e8f0; border-top-color:var(--primary); border-radius:50%; animation:spin .7s linear infinite; margin:0 auto 1rem; }
+    @keyframes spin { to{transform:rotate(360deg)} }
+
+    /* ---- Khusus halaman tiket ---- */
+    .badge.Baru       { background:#dbeafe; color:#1d4ed8; }
+    .badge.Dikerjakan { background:#fef3c7; color:#92400e; }
+    .badge.Revisi     { background:#ffedd5; color:#9a3412; }
+    .badge.Selesai    { background:#dcfce7; color:#166534; }
+    .badge.Batal      { background:#e2e8f0; color:#475569; }
+    .inp { font-family:inherit; }
+    .inp:disabled { background:#f1f5f9; color:#64748b; cursor:not-allowed; }
+    .inp:focus-visible, .btn-primary:focus-visible, .btn-secondary:focus-visible, .btn-sm:focus-visible, .tab-btn:focus-visible { outline:2px solid var(--bright); outline-offset:2px; }
+    .btn-primary:disabled { opacity:.55; cursor:not-allowed; }
+    .fg .ket { font-size:.75rem; color:var(--muted); margin-top:.3rem; line-height:1.5; }
+    .fg fieldset { border:0; }
+    .fg legend { font-size:.78rem; font-weight:600; color:var(--muted); margin-bottom:.35rem; }
+    .bagian { font-size:.95rem; font-weight:700; margin:1.4rem 0 .8rem; padding-top:1.2rem; border-top:1px solid var(--border); }
+    .bagian:first-child { margin-top:0; padding-top:0; border-top:0; }
+    #blokRevisi .bagian { margin-top:1.4rem; padding-top:1.2rem; border-top:1px solid var(--border); }
+    #formTiket { max-width:820px; }
+    .ukuran { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; }
+    .fg .ukuran label { display:flex; gap:.6rem; align-items:flex-start; margin:0; padding:.6rem .75rem; border:1.5px solid var(--border); border-radius:9px; color:var(--text); font-weight:500; cursor:pointer; }
+    .fg .ukuran label:has(input:checked) { border-color:var(--primary); background:#eff6ff; }
+    .ukuran small { display:block; color:var(--muted); font-weight:400; }
+    .ukuran input { margin-top:.2rem; }
+    .pesan { border-radius:9px; padding:.75rem 1rem; font-size:.85rem; line-height:1.6; margin-top:1rem; }
+    #pesanMuat { margin:0 0 1rem; }
+    .pesan:empty { display:none; }
+    .pesan.ok    { background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; }
+    .pesan.galat { background:#fef2f2; border:1px solid #fecaca; color:#991b1b; }
+    .telat { color:#b91c1c; font-weight:600; }
+    .dekat { color:#92400e; font-weight:600; }
+    .rinci { display:grid; grid-template-columns:130px 1fr; gap:.55rem 1rem; font-size:.875rem; }
+    .rinci dt { color:var(--muted); font-weight:600; }
+    .rinci dd { white-space:pre-wrap; overflow-wrap:anywhere; }
+    a.btn-sm { display:inline-block; text-decoration:none; color:var(--primary); }
+    [hidden] { display:none !important; }
+    @media (max-width:768px) { .ukuran { grid-template-columns:1fr; } .rinci { grid-template-columns:1fr; gap:.15rem; } .rinci dd { margin-bottom:.6rem; } }
+  </style>
+  <link rel="stylesheet" href="hris.css">
+  <link rel="stylesheet" href="theme.css">
+  <script src="seasonal-theme.js"></script>
+</head>
+<body>
+<div id="lo">
+  <div class="sk-app" aria-hidden="true">
+    <div class="sk-side">
+      <div class="sk-brand"></div>
+      <div class="sk-nav"></div><div class="sk-nav"></div><div class="sk-nav"></div>
+      <div class="sk-nav"></div><div class="sk-nav"></div><div class="sk-nav"></div>
+      <div class="sk-nav"></div><div class="sk-nav"></div>
+    </div>
+    <div class="sk-main">
+      <div class="sk-head">
+        <div class="sk-head-kiri"><div class="sk-judul"></div><div class="sk-sub"></div></div>
+        <div class="sk-pil"></div>
+      </div>
+      <div class="sk-kartu-baris">
+        <div class="sk-kartu"></div><div class="sk-kartu"></div><div class="sk-kartu"></div><div class="sk-kartu"></div>
+      </div>
+      <div class="sk-panel"></div>
+    </div>
+  </div>
+  <p class="sk-baca" role="status">Memuat halaman…</p>
+  <p class="sk-lama">Masih memuat… kalau terlalu lama, coba muat ulang halaman ini.</p></div>
+<div id="toast"></div>
+
+<aside class="sidebar">
+  <div class="sidebar-brand">
+    <div class="logo-row">
+      <div class="logo-icon"><img src="logo-KMA.png" alt="Logo KMA"></div>
+      <div><div class="logo-text">PT Kawan Menengah Atas</div><div class="logo-sub">HRIS v1.0</div></div>
+    </div>
+  </div>
+  <nav class="sidebar-nav">
+    <div class="nav-label">Menu Utama</div>
+    <a class="nav-item" href="dashboard.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg></span> Dashboard</a>
+    <a class="nav-item" href="karyawan.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span> Data Karyawan</a>
+    <a class="nav-item" href="absensi.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span> Absensi</a>
+    <div class="nav-label" style="margin-top:.5rem;">Manajemen SDM</div>
+    <a class="nav-item" href="cuti.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M22 12a10 10 0 0 0-20 0Z"/><path d="M12 12v8a2 2 0 0 0 4 0"/><path d="M12 2v1"/></svg></span> Cuti & Izin</a>
+    <a class="nav-item" href="payroll.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg></span> Payroll</a>
+    <a class="nav-item" href="pelatihan.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg></span> Pelatihan</a>
+    <div class="nav-label" id="adminNavLbl" style="margin-top:.5rem;display:none;">Administrasi</div>
+    <a class="nav-item" id="navLokasi" style="display:none;" href="lokasi.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M14.1 5.6a2 2 0 0 0 1.8 0l3.6-1.8A1 1 0 0 1 21 4.6v12.8a1 1 0 0 1-.5.9l-4.6 2.3a2 2 0 0 1-1.8 0l-4.2-2.1a2 2 0 0 0-1.8 0l-3.6 1.8A1 1 0 0 1 3 19.4V6.6a1 1 0 0 1 .5-.9l4.6-2.3a2 2 0 0 1 1.8 0Z"/><path d="M15 5.8v15M9 3.2v15"/></svg></span> Lokasi Kantor</a>
+    <a class="nav-item" id="navLaporan" style="display:none;" href="laporan.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/></svg></span> Laporan</a>
+    <a class="nav-item" id="navLog" style="display:none;" href="log-aktivitas.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg></span> Log Aktivitas</a>
+  </nav>
+  <div class="sidebar-footer">
+    <div class="sidebar-user">
+      <div class="s-av" id="sbAv">?</div>
+      <div style="flex:1;min-width:0;"><div class="u-name" id="sbName">—</div><div class="u-role" id="sbRole">—</div></div>
+      <button class="btn-lo" onclick="logout()"><svg class="ic" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg></button>
+    </div>
+  </div>
+</aside>
+<div class="sidebar-overlay" onclick="closeSidebar()"></div>
+
+<div class="main-wrap">
+  <header class="top-bar">
+    <button class="menu-btn" onclick="toggleSidebar()" title="Menu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M3 6h18M3 18h18"/></svg></button>
+    <div><h1><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2M13 17v2M13 11v2"/></svg> Request Konten</h1><div class="bc" id="topBc">Ajukan permintaan desain dan video ke tim konten</div></div>
+    <div id="topActions"></div>
+  </header>
+  <main class="main">
+    <div class="tabs" role="tablist">
+      <button class="tab-btn active" role="tab" aria-selected="true"  data-tab="form">Buat request</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="jalan">Berjalan</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="selesai">Selesai</button>
+    </div>
+    <div class="pesan galat" id="pesanMuat" role="alert"></div>
+
+    <section class="card" id="panelForm">
+      <form class="card-body" id="formTiket" novalidate>
+        <h2 class="bagian">Pemohon</h2>
+        <div class="inp-row">
+          <div class="fg"><label for="nama">Nama pemohon *</label><input class="inp inp-full" id="nama" name="nama" maxlength="100" autocomplete="name" required>
+            <p class="ket">Terisi dari akun HRIS Anda.</p></div>
+          <div class="fg"><label for="divisi">Divisi *</label><select class="inp inp-full" id="divisi" name="divisi" required></select></div>
+        </div>
+        <div class="fg"><label for="emailPemohon">Email pemohon *</label><input class="inp inp-full" id="emailPemohon" name="emailPemohon" type="email" maxlength="200" autocomplete="email" placeholder="nama@gmail.com" required>
+          <p class="ket">Kabar saat tiket selesai dikirim ke alamat ini.</p></div>
+
+        <h2 class="bagian">Yang mengerjakan</h2>
+        <div class="inp-row">
+          <div class="fg"><label for="picPilih">PIC</label><select class="inp inp-full" id="picPilih"></select>
+            <input class="inp inp-full" id="picLain" maxlength="100" placeholder="Ketik nama PIC" aria-label="Nama PIC lainnya" style="margin-top:.5rem;" hidden></div>
+          <div class="fg"><label for="emailPic">Email PIC</label><input class="inp inp-full" id="emailPic" name="emailPic" type="email" maxlength="200" list="daftarEmailPic" autocomplete="off" disabled>
+            <datalist id="daftarEmailPic"></datalist>
+            <p class="ket" id="ketEmailPic"></p></div>
+        </div>
+
+        <h2 class="bagian">Isi permintaan</h2>
+        <div class="fg"><label for="judul">Judul request *</label><input class="inp inp-full" id="judul" name="judul" maxlength="200" required></div>
+        <div class="fg"><label for="deskripsi">Deskripsi *</label><textarea class="inp inp-full" id="deskripsi" name="deskripsi" rows="4" maxlength="2000" placeholder="Kebutuhan, produk, dan tujuan konten" required></textarea></div>
+        <div class="fg"><label for="headline">Headline</label><input class="inp inp-full" id="headline" name="headline" maxlength="2000" placeholder="Teks utama yang tampil di desain atau video"></div>
+        <div class="fg"><label for="textPromo">Text promo</label><textarea class="inp inp-full" id="textPromo" name="textPromo" maxlength="2000" placeholder="Contoh: Diskon 50%, gratis ongkir, periode promo"></textarea></div>
+        <div class="fg"><label for="referensi">Referensi</label><textarea class="inp inp-full" id="referensi" name="referensi" maxlength="2000" placeholder="Link contoh atau file acuan"></textarea></div>
+
+        <h2 class="bagian">Hasil yang diminta</h2>
+        <div class="fg"><label for="format">Format *</label><select class="inp inp-full" id="format" name="format" required>
+          <option value="">Pilih format</option><option>Video</option><option>Image</option></select></div>
+        <div class="fg" id="blokUkuran" hidden><fieldset><legend>Ukuran output * (boleh lebih dari satu)</legend><div class="ukuran" id="ukuran"></div></fieldset></div>
+        <div class="fg"><label for="output">Jumlah dan detail output *</label><input class="inp inp-full" id="output" name="output" maxlength="500" placeholder="Contoh: 3 video durasi 30 detik, 2 story" required></div>
+
+        <h2 class="bagian">Waktu</h2>
+        <div class="inp-row">
+          <div class="fg"><label for="deadline">Deadline *</label><input class="inp inp-full" id="deadline" name="deadline" type="date" required></div>
+          <div class="fg"><label for="prioritas">Prioritas</label><select class="inp inp-full" id="prioritas" name="prioritas">
+            <option>Rendah</option><option selected>Normal</option><option>Tinggi</option><option>Urgent</option></select></div>
+        </div>
+        <div class="fg"><label for="timeline">Timeline *</label><input class="inp inp-full" id="timeline" name="timeline" maxlength="500" placeholder="Contoh: draft 5 Jan, revisi 7 Jan, final 8 Jan" required></div>
+
+        <button class="btn-primary" id="btnKirim" type="submit">Kirim request</button>
+        <div class="pesan" id="pesanForm" role="status"></div>
+      </form>
+    </section>
+
+    <section id="panelDaftar" hidden>
+      <div class="filter-bar">
+        <input class="inp inp-sm" id="cari" type="search" placeholder="Cari judul, pemohon, atau PIC" aria-label="Cari tiket" style="flex:1;min-width:200px;">
+        <label style="font-size:.82rem;display:flex;gap:.4rem;align-items:center;"><input type="checkbox" id="hanyaSaya"> Tiket saya saja</label>
+        <button class="btn-secondary" id="btnMuat" type="button">Muat ulang</button>
+      </div>
+      <div class="card"><div class="tbl-wrap"><table>
+        <thead><tr><th>ID</th><th>Judul</th><th>Pemohon</th><th>PIC</th><th>Prioritas</th><th>Deadline</th><th>Status</th><th>Hasil</th><th>Detail</th></tr></thead>
+        <tbody id="baris"></tbody>
+      </table></div></div>
+    </section>
+  </main>
+</div>
+
+<!-- MODAL: Detail tiket -->
+<div class="modal-overlay" id="modalDetail">
+  <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="detailJudul">
+    <div class="modal-head"><h3 id="detailJudul"></h3><button class="modal-close" type="button" aria-label="Tutup" onclick="cm('modalDetail')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <div class="modal-body">
+      <dl class="rinci" id="detailIsi"></dl>
+      <div id="blokRevisi" hidden>
+        <h4 class="bagian">Minta revisi</h4>
+        <div class="fg"><label for="catatanRevisi">Apa yang perlu diperbaiki? *</label><textarea class="inp inp-full" id="catatanRevisi" maxlength="1000"></textarea></div>
+        <button class="btn-primary" id="btnRevisi" type="button">Kirim permintaan revisi</button>
+        <div class="pesan galat" id="pesanRevisi" role="alert"></div>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn-secondary" type="button" onclick="cm('modalDetail')">Tutup</button></div>
+  </div>
+</div>
+
+<script>
+const SUPABASE_URL      = 'https://lguhgtzqcacqjkckcbth.supabase.co'
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxndWhndHpxY2FjcWprY2tjYnRoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIzNTIxNTIsImV4cCI6MjA5NzkyODE1Mn0.hJI-gtGnZvKdIeApSrszdXR9zJI70con4jUVfbuNDHk'
+const { createClient } = supabase
+const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+
+// Alamat web app Apps Script (kode: apps-script/tiket-konten.gs).
+// Kosong = belum tersambung; halaman akan memberi tahu, bukan diam-diam gagal.
+const TIKET_API = 'https://script.google.com/macros/s/AKfycbzt-T3ojuGQ_RNIgFdFhTXdNkwN_SEIB6Q1zwPvWDdeeqjKSK9xTSMd3O8jLYDw4vjU/exec'
+
+const el = id => document.getElementById(id)
+const EMAIL_SAH = /^[^\s@,;<>"']+@[^\s@,;<>"']+\.[^\s@,;<>"']{2,}$/
+const MAKS_HARI_DEADLINE = 180   // samakan dengan apps-script/tiket-konten.gs
+const DIVISI = ['Marketing','Affiliate Internal','Affiliate External','KOL','Live','Ads','Marketplace','B2B','CRM']
+// Daftar ukuran per format. Ubah di sini untuk menambah atau mengganti pilihan.
+const UKURAN = {
+  Video: [
+    ['1080 x 1920 px (9:16)', 'TikTok, Reels, Story, Shopee Video'],
+    ['1080 x 1350 px (4:5)',  'Feed Instagram, iklan feed Meta'],
+    ['1080 x 1080 px (1:1)',  'Video produk marketplace, iklan kotak'],
+    ['1920 x 1080 px (16:9)', 'YouTube, website, presentasi'],
+  ],
+  Image: [
+    ['1080 x 1350 px (4:5)',  'Feed dan carousel Instagram, iklan feed Meta'],
+    ['1080 x 1920 px (9:16)', 'Story, cover Reels dan TikTok'],
+    ['1080 x 1080 px (1:1)',  'Feed kotak, iklan katalog'],
+    ['1280 x 1280 px (1:1)',  'Foto produk marketplace'],
+    ['1200 x 600 px (2:1)',   'Banner toko Shopee'],
+    ['1920 x 1080 px (16:9)', 'Banner website, thumbnail YouTube, presentasi'],
+  ],
+}
+
+let profil = null, daftarPic = [], tiket = [], tabAktif = 'form', tiketDibuka = null
+let kunciKirim = crypto.randomUUID()   // sama selama kiriman diulang, supaya tiket tak kembar
+
+async function logout() { hapusProfilSidebar(); await sb.auth.signOut(); window.location.href='index.html' }
+function cm(id) { el(id).classList.remove('open') }
+
+// ---- Sambungan ke Apps Script ----
+async function api(aksi, data) {
+  if (!TIKET_API) throw new Error('Form ini belum tersambung ke sheet tiket.')
+  const { data:{ session } } = await sb.auth.getSession()
+  if (!session) { window.location.href='index.html'; throw new Error('Silakan login ulang.') }
+  let hasil
+  try {
+    // Tanpa header Content-Type khusus: Apps Script tidak melayani permintaan
+    // pendahuluan (preflight) yang dikirim browser untuk application/json.
+    const r = await fetch(TIKET_API, { method:'POST', body: JSON.stringify({ aksi, token: session.access_token, data }) })
+    hasil = await r.json()
+  } catch (e) {
+    throw new Error('Tidak bisa menghubungi sistem tiket. Periksa internet Anda, lalu coba lagi.')
+  }
+  if (!hasil.ok) throw new Error(hasil.pesan || 'Sistem tiket sedang bermasalah.')
+  return hasil
+}
+
+async function muat() {
+  el('btnMuat').disabled = true
+  if (!tiket.length) el('baris').innerHTML = '<tr class="empty-row"><td colspan="9">Memuat tiket…</td></tr>'
+  try {
+    const h = await api('muat')
+    tiket = h.tiket
+    daftarPic = h.pic
+    el('pesanMuat').textContent = ''
+    isiPilihanPic()
+  } catch (e) {
+    el('pesanMuat').textContent = 'Daftar PIC dan tiket gagal dimuat. ' + e.message
+  }
+  el('btnMuat').disabled = false
+  gambarDaftar()
+}
+
+// ---- PIC dan email PIC ----
+function isiPilihanPic() {
+  const lama = el('picPilih').value
+  el('picPilih').innerHTML = '<option value="">Belum ditentukan</option>' +
+    daftarPic.map(p => `<option value="${escHtml(p.nama)}">${escHtml(p.nama)}</option>`).join('') +
+    '<option value="*lain*">Lainnya (ketik sendiri)</option>'
+  el('picPilih').value = lama
+  if (el('picPilih').selectedIndex < 0) el('picPilih').value = ''
+  if (el('picPilih').value !== lama || !el('emailPic').value) gantiPic()
+}
+function emailTerdaftar() { return (daftarPic.find(p => p.nama === el('picPilih').value) || { email: [] }).email }
+function gantiPic() {
+  const lain = el('picPilih').value === '*lain*'
+  el('picLain').hidden = !lain
+  const emails = emailTerdaftar()
+  el('daftarEmailPic').innerHTML = emails.map(e => `<option value="${escHtml(e)}">`).join('')
+  el('emailPic').value = emails[0] || ''
+  aturKunci()
+}
+// Email PIC baru terbuka setelah email pemohon benar DAN PIC dipilih.
+function aturKunci() {
+  const pemohonSah = EMAIL_SAH.test(el('emailPemohon').value.trim())
+  const adaPic = !!el('picPilih').value, n = emailTerdaftar().length
+  el('emailPic').disabled = !(pemohonSah && adaPic)
+  el('ketEmailPic').textContent = !pemohonSah ? 'Isi email pemohon dulu.'
+    : !adaPic ? 'Pilih PIC dulu. Kalau belum ditentukan, info dikirim ke pengelola tiket.'
+    : n > 1 ? 'Ada ' + n + ' email terdaftar. Kosongkan isian ini untuk melihat pilihannya, atau ketik alamat lain.'
+    : n ? 'Terisi dari daftar PIC, dan bisa diganti.'
+    : el('picPilih').value === '*lain*' ? 'Ketik email PIC.'
+    : 'PIC ini belum punya email terdaftar. Boleh dikosongkan, info dikirim ke pengelola tiket.'
+}
+
+// ---- Ukuran output ----
+function gantiFormat() {
+  const daftar = UKURAN[el('format').value] || []
+  el('blokUkuran').hidden = !daftar.length
+  el('ukuran').innerHTML = daftar.map(u =>
+    `<label><input type="checkbox" value="${escHtml(u[0] + ' - ' + u[1])}"><span>${escHtml(u[0])}<small>${escHtml(u[1])}</small></span></label>`).join('') +
+    '<label><input type="checkbox" value="Ukuran lain"><span>Ukuran lain<small>Tulis di detail output</small></span></label>'
+}
+
+// ---- Kirim tiket ----
+function ambilIsian() {
+  const d = Object.fromEntries(new FormData(el('formTiket')))
+  const pilih = el('picPilih').value
+  d.pic = pilih === '*lain*' ? el('picLain').value : pilih
+  d.emailPic = pilih ? el('emailPic').value : ''
+  d.ukuran = [...el('ukuran').querySelectorAll('input:checked')].map(x => x.value).join('; ')
+  Object.keys(d).forEach(k => { d[k] = String(d[k]).trim() })
+  return d
+}
+// Mengembalikan [elemen, pesan] untuk isian pertama yang belum benar.
+function cariSalah(d) {
+  const wajib = ['nama','divisi','emailPemohon','judul','deskripsi','format','output','deadline','timeline']
+  const nama = id => document.querySelector(`label[for="${id}"]`).textContent.replace(' *','')
+  if (!d.nama) return [el('nama'), 'Nama pemohon belum diisi.']
+  if (!d.divisi) return [el('divisi'), 'Divisi belum dipilih.']
+  if (!EMAIL_SAH.test(d.emailPemohon)) return [el('emailPemohon'), 'Email pemohon belum diisi atau belum benar.']
+  if (el('picPilih').value) {
+    if (!d.pic) return [el('picLain'), 'Nama PIC belum diisi.']
+    // PIC dari daftar yang belum punya email boleh dikosongkan; pengelola yang dikabari.
+    const bolehKosong = el('picPilih').value !== '*lain*' && !emailTerdaftar().length
+    if (!(bolehKosong && !d.emailPic) && !EMAIL_SAH.test(d.emailPic)) return [el('emailPic'), 'Email PIC belum diisi atau belum benar.']
+  }
+  for (const id of wajib) {
+    if (!d[id]) return [el(id), nama(id) + ' belum diisi.']
+    if (id === 'format' && !d.ukuran) return [el('ukuran').querySelector('input'), 'Pilih minimal satu ukuran output.']
+  }
+  if (d.deadline < el('deadline').min) return [el('deadline'), 'Deadline sudah lewat. Pilih hari ini atau sesudahnya.']
+  if (d.deadline > el('deadline').max) return [el('deadline'), `Deadline lebih dari ${MAKS_HARI_DEADLINE} hari lagi. Periksa tahunnya.`]
+  return null
+}
+function pesanForm(teks, jenis) { el('pesanForm').className = 'pesan ' + jenis; el('pesanForm').textContent = teks }
+
+el('formTiket').addEventListener('submit', async function (e) {
+  e.preventDefault()
+  const d = ambilIsian(), salah = cariSalah(d)
+  if (salah) { pesanForm(salah[1], 'galat'); salah[0].focus(); return }
+  const tombol = el('btnKirim')
+  tombol.disabled = true; tombol.textContent = 'Mengirim…'; pesanForm('', '')
+  try {
+    const h = await api('kirim', { ...d, kunci: kunciKirim })
+    kunciKirim = crypto.randomUUID()
+    kosongkanForm()
+    el('emailPemohon').value = d.emailPemohon
+    aturKunci()
+    pesanForm(`Tiket ${h.id} terkirim. Kabar akan dikirim ke ${d.emailPemohon}.`, 'ok')
+    muat()
+  } catch (err) {
+    pesanForm(err.message + ' Isian Anda masih tersimpan di form ini.', 'galat')
+  }
+  tombol.disabled = false; tombol.textContent = 'Kirim request'
+})
+function kosongkanForm() {
+  el('formTiket').reset()
+  el('nama').value = profil.nama_lengkap || ''
+  const div = profil.divisi?.nama
+  el('divisi').value = div && [...el('divisi').options].some(o => o.value === div) ? div : ''
+  gantiFormat(); gantiPic()
+}
+
+// ---- Daftar tiket ----
+// Tiket Selesai tanpa link hasil masih dianggap berjalan: pemohon belum menerima apa pun.
+const sudahTutup = t => t.status === 'Batal' || (t.status === 'Selesai' && !!t.hasil)
+const URUT = { Urgent:0, Tinggi:1, Normal:2, Rendah:3 }
+const linkHasil = t => (String(t.hasil).match(/https?:\/\/[^\s"'<>]+/g) || []).map(u => u.replace(/[,;]+$/, ''))
+const nomor = t => Number(t.id.replace(/\D/g, ''))
+
+function sisaWaktu(t) {
+  if (sudahTutup(t) || !/^\d{4}-\d{2}-\d{2}$/.test(t.deadline)) return ''
+  const n = selisihHari(tanggalLokal(), t.deadline)
+  if (n < 0) return `<div class="telat">Lewat ${-n} hari</div>`
+  if (n <= 3) return `<div class="dekat">${n ? n + ' hari lagi' : 'Hari ini'}</div>`
+  return `<div style="color:var(--muted)">${n} hari lagi</div>`
+}
+const tglTampil = s => /^\d{4}-\d{2}-\d{2}$/.test(s) ? tglIndo(s) : (s || '—')
+const lencana = s => `<span class="badge ${['Baru','Dikerjakan','Revisi','Selesai','Batal'].includes(s) ? s : ''}">${escHtml(s)}</span>`
+function tombolHasil(t) {
+  const u = linkHasil(t)
+  return u.length ? u.map((x, i) => `<a class="btn-sm" href="${escHtml(x)}" target="_blank" rel="noopener">Buka hasil${u.length > 1 ? ' ' + (i + 1) : ''}</a>`).join(' ')
+    : escHtml(t.hasil || 'Belum ada')
+}
+
+function gambarDaftar() {
+  if (tabAktif === 'form') return
+  const q = el('cari').value.trim().toLowerCase(), saya = el('hanyaSaya').checked
+  const lihat = tiket.filter(t => sudahTutup(t) === (tabAktif === 'selesai'))
+    .filter(t => !saya || t.milikSaya)
+    .filter(t => !q || [t.id, t.judul, t.nama, t.pic, t.divisi].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => tabAktif === 'selesai' ? nomor(b) - nomor(a)
+      : a.deadline.localeCompare(b.deadline) || (URUT[a.prioritas] ?? 2) - (URUT[b.prioritas] ?? 2))
+  el('baris').innerHTML = lihat.length ? lihat.map(t => `<tr>
+      <td style="white-space:nowrap">${escHtml(t.id)}</td>
+      <td style="font-weight:600">${escHtml(t.judul)}</td>
+      <td><div>${escHtml(t.nama)}<div style="font-size:.75rem;color:var(--muted)">${escHtml(t.divisi)}</div></div></td>
+      <td>${escHtml(t.pic || 'Belum ada')}</td>
+      <td>${escHtml(t.prioritas)}</td>
+      <td style="white-space:nowrap"><div>${escHtml(tglTampil(t.deadline))}${sisaWaktu(t)}</div></td>
+      <td>${lencana(t.status)}</td>
+      <td>${tombolHasil(t)}</td>
+      <td><button class="btn-sm" type="button" data-detail="${escHtml(t.id)}">Lihat</button></td>
+    </tr>`).join('')
+    : `<tr class="empty-row"><td colspan="9">${el('pesanMuat').textContent ? 'Tiket belum bisa ditampilkan.' : q || saya ? 'Tidak ada tiket yang cocok.' : tabAktif === 'selesai' ? 'Belum ada tiket selesai.' : 'Tidak ada tiket berjalan.'}</td></tr>`
+}
+el('baris').addEventListener('click', e => { const b = e.target.closest('[data-detail]'); if (b) bukaDetail(b.dataset.detail) })
+
+function bukaDetail(id) {
+  const t = tiketDibuka = tiket.find(x => x.id === id)
+  if (!t) return
+  el('detailJudul').textContent = t.id + ' · ' + t.judul
+  const isi = [['Status', lencana(t.status)], ['Hasil', tombolHasil(t)],
+    ...[['Pemohon', t.nama + ' (' + t.divisi + ')'], ['PIC', t.pic || 'Belum ada'], ['Prioritas', t.prioritas],
+      ['Deadline', tglTampil(t.deadline)], ['Timeline', t.timeline], ['Deskripsi', t.deskripsi], ['Headline', t.headline],
+      ['Text promo', t.textPromo], ['Format', t.format], ['Ukuran', String(t.ukuran).split('; ').join('\n')], ['Detail output', t.output],
+      ['Referensi', t.referensi], ['Catatan revisi', t.revisi], ['Dibuat', t.dibuat]].filter(x => x[1]).map(x => [x[0], escHtml(x[1])])]
+  el('detailIsi').innerHTML = isi.map(x => `<dt>${x[0]}</dt><dd>${x[1]}</dd>`).join('')
+  el('blokRevisi').hidden = !(t.milikSaya && t.status === 'Selesai' && t.hasil)
+  el('catatanRevisi').value = ''; el('pesanRevisi').textContent = ''
+  el('modalDetail').classList.add('open')
+}
+el('btnRevisi').addEventListener('click', async function () {
+  const catatan = el('catatanRevisi').value.trim()
+  if (!catatan) { el('pesanRevisi').textContent = 'Tulis dulu apa yang perlu diperbaiki.'; return }
+  this.disabled = true; el('pesanRevisi').textContent = ''
+  try {
+    await api('revisi', { id: tiketDibuka.id, catatan })
+    cm('modalDetail')
+    toast('Permintaan revisi ' + tiketDibuka.id + ' terkirim')
+    muat()
+  } catch (e) { el('pesanRevisi').textContent = e.message }
+  this.disabled = false
+})
+function toast(msg) { const t = el('toast'); t.textContent = msg; t.className = 'success'; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 4000) }
+
+// ---- Tab & kejadian ----
+document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => {
+  tabAktif = b.dataset.tab
+  document.querySelectorAll('.tab-btn').forEach(x => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', x === b) })
+  el('panelForm').hidden = tabAktif !== 'form'
+  el('panelDaftar').hidden = tabAktif === 'form'
+  gambarDaftar()
+}))
+el('picPilih').addEventListener('change', gantiPic)
+el('emailPemohon').addEventListener('input', aturKunci)
+el('format').addEventListener('change', gantiFormat)
+el('cari').addEventListener('input', gambarDaftar)
+el('hanyaSaya').addEventListener('change', gambarDaftar)
+el('btnMuat').addEventListener('click', muat)
+document.addEventListener('keydown', e => { if (e.key === 'Escape') cm('modalDetail') })
+
+async function init() {
+  const { data:{ session } } = await sb.auth.getSession()
+  if (!session) { window.location.href='index.html'; return }
+  isiSidebarProfil(ambilProfilSidebar(session.user.id))
+
+  const { data:k } = await sb.from('karyawan').select('id,nama_lengkap,role,foto_url,status,divisi:divisi_id(nama)').eq('id', session.user.id).single()
+  if (!(await guardKaryawanAktif(sb, k?.status))) return
+  profil = k || {}
+  if (typeof notifPermissionGranted === 'function' && notifPermissionGranted()) startNotifListener(sb, k?.id)
+
+  if (k) {
+    simpanProfilSidebar(session.user.id, k)
+    isiSidebarProfil({ nama: k.nama_lengkap, role: k.role, foto: k.foto_url })
+    if (k.role === 'hr_admin') ['adminNavLbl','navLokasi','navLaporan','navLog'].forEach(id => { el(id).style.display = '' })
+  }
+
+  const divisi = [...DIVISI]
+  if (profil.divisi?.nama && !divisi.includes(profil.divisi.nama)) divisi.unshift(profil.divisi.nama)
+  el('divisi').innerHTML = '<option value="">Pilih divisi</option>' + divisi.map(d => `<option>${escHtml(d)}</option>`).join('')
+  el('deadline').min = tanggalLokal()
+  el('deadline').max = tambahHari(tanggalLokal(), MAKS_HARI_DEADLINE)
+  isiPilihanPic()
+  kosongkanForm()
+  el('lo').style.display = 'none'
+  muat()
+}
+
+init()
+
+// ===== MOBILE SIDEBAR TOGGLE =====
+function toggleSidebar() { document.body.classList.toggle('nav-open') }
+function closeSidebar()   { document.body.classList.remove('nav-open') }
+;(function(){ const p = location.pathname.split('/').pop() || 'dashboard.html'; document.querySelectorAll('.bottom-nav .bn-item[href]').forEach(el=>{ if(el.getAttribute('href')===p) el.classList.add('active') }) })()
+</script>
+
+<!-- BOTTOM NAV (mobile only) -->
+<nav class="bottom-nav">
+  <a class="bn-item" href="dashboard.html"><span class="bn-icon"><svg class="ic" viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg></span><span class="bn-label">Home</span></a>
+  <a class="bn-item" href="absensi.html"><span class="bn-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span><span class="bn-label">Absensi</span></a>
+  <a class="bn-item" href="cuti.html"><span class="bn-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M22 12a10 10 0 0 0-20 0Z"/><path d="M12 12v8a2 2 0 0 0 4 0"/><path d="M12 2v1"/></svg></span><span class="bn-label">Cuti</span></a>
+  <a class="bn-item" href="payroll.html"><span class="bn-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg></span><span class="bn-label">Payroll</span></a>
+  <button class="bn-item" onclick="toggleSidebar()"><span class="bn-icon"><svg class="ic" viewBox="0 0 24 24"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg></span><span class="bn-label">Menu</span></button>
+</nav>
+<script src="responsive-tables.js"></script>
+<script src="pwa-register.js"></script>
+</body>
+</html>
