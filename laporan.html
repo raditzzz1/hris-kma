@@ -386,7 +386,7 @@ function toast (msg, type = 'success') {
   setTimeout(() => { el.style.display = 'none' }, 4000)
 }
 function getInitial (n) { return n ? n.charAt(0).toUpperCase() : '?' }
-function roleLabel (r) { return ({ hr_admin:'HR Admin', karyawan:'Karyawan' })[r] || r }
+function roleLabel (r) { return labelRole(r) }
 function rupiah (n) { return 'Rp ' + (Number(n)||0).toLocaleString('id-ID') }
 function esc (s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) }
 function periodeRange () {

@@ -63,6 +63,16 @@ function tglIndo (iso, opsi) {
 }
 
 // ============================================================
+// NAMA ROLE
+// ============================================================
+// Satu-satunya daftar nama role. Role baru cukup ditambah di sini, di pilihan
+// #editRole (karyawan.html), dan di constraint karyawan_role_check.
+// Ini hanya untuk DITAMPILKAN; hak akses ditentukan database (RLS).
+function labelRole (role) {
+  return ({ hr_admin: 'HR Admin', admin_reimburse: 'Admin Reimburse', karyawan: 'Karyawan' })[role] || role || '—'
+}
+
+// ============================================================
 // KEAMANAN TAMPILAN
 // ============================================================
 // Selalu bungkus data dari database (nama, alasan, judul) dengan ini sebelum
@@ -497,7 +507,7 @@ function isiSidebarProfil (p) {
   const elAv   = pilih(['sidebarAvatar', 'sbAvatar', 'sbAv'])
 
   if (elNama && p.nama) elNama.textContent = p.nama
-  if (elRole && p.role) elRole.textContent = ({ hr_admin: 'HR Admin', karyawan: 'Karyawan' })[p.role] || p.role
+  if (elRole && p.role) elRole.textContent = labelRole(p.role)
   if (elAv) {
     elAv.innerHTML = p.foto
       ? '<img src="' + escHtml(p.foto) + '" alt="">'

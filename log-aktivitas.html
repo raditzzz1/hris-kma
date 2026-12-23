@@ -382,7 +382,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
 let currentUser = null
 let semuaLog    = []   // hasil muat terakhir; filter bekerja di sini
 
-function roleLabel (r) { return ({ hr_admin:'HR Admin', karyawan:'Karyawan' })[r] || r }
+function roleLabel (r) { return labelRole(r) }
 function getInitial (n) { return (n||'?').trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase() }
 
 // Nama tabel database -> istilah yang dimengerti HR.
@@ -392,7 +392,8 @@ const NAMA_TABEL = {
   payroll_periode: 'Periode Payroll', pengajuan_cuti: 'Pengajuan Cuti',
   saldo_cuti: 'Saldo Cuti', izin_absen_luar: 'Izin Absen Luar',
   koreksi_absen: 'Koreksi Absen', absensi: 'Absensi', pengaturan: 'Pengaturan',
-  penandatangan: 'Penandatangan', hari_libur: 'Hari Libur'
+  penandatangan: 'Penandatangan', hari_libur: 'Hari Libur',
+  reimburse: 'Reimburse'
 }
 const LABEL_AKSI = { tambah: 'Tambah', ubah: 'Ubah', hapus: 'Hapus' }
 const WARNA_AKSI = { tambah: '#16a34a', ubah: '#a16207', hapus: '#dc2626' }

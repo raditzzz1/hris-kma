@@ -1523,7 +1523,7 @@ async function init () {
   // Sidebar
   document.getElementById('sbName').textContent   = k?.nama_lengkap || currentUser.email
   simpanProfilSidebar(currentUser.id, k)   // untuk pemuatan berikutnya
-  document.getElementById('sbRole').textContent   = ({hr_admin:'HR Admin',karyawan:'Karyawan'})[k?.role]||'—'
+  document.getElementById('sbRole').textContent   = labelRole(k?.role)
   document.getElementById('sbAvatar').innerHTML = k?.foto_url ? `<img src="${escHtml(k.foto_url)}" alt="">` : escHtml(getInit(k?.nama_lengkap))
 
   if (isAdmin) {

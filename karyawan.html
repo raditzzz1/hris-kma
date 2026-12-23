@@ -876,6 +876,7 @@
             <label class="form-label">Role Sistem</label>
             <select class="form-select" id="editRole">
               <option value="karyawan">Karyawan</option>
+              <option value="admin_reimburse">Admin Reimburse</option>
               <option value="hr_admin">HR Admin</option>
             </select>
           </div>
@@ -1013,7 +1014,7 @@ function formatTgl (tgl) {
 }
 
 function roleLabel (r) {
-  return { hr_admin: 'HR Admin', karyawan: 'Karyawan' }[r] || r
+  return labelRole(r)
 }
 
 function statusBadge (s) {

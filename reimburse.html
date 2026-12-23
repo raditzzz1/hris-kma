@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Buka koneksi ke Supabase lebih awal: jabat tangan TCP+TLS berjalan
+       sambil HTML & skrip masih diurai, jadi query pertama tak menunggunya. -->
+  <link rel="preconnect" href="https://lguhgtzqcacqjkckcbth.supabase.co" crossorigin>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#004499">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <title>Reimburse — HRIS PT KMA</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="auth-guard.js"></script>
+  <script src="hris-shared.js"></script>
+  <script src="notify.js"></script>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    :root { --primary:#1d4ed8; --primary-dk:#1e3a8a; --sidebar-w:240px; --bg:#f1f5f9; --card:#fff; --text:#0f172a; --muted:#64748b; --border:#e2e8f0; --radius:12px; }
+    body { font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+
+    .sidebar { position:fixed; left:0; top:0; bottom:0; width:var(--sidebar-w); background:var(--primary-dk); color:white; display:flex; flex-direction:column; z-index:100; }
+    .sidebar-brand { padding:1.25rem; border-bottom:1px solid rgba(255,255,255,.08); }
+    .logo-row { display:flex; align-items:center; gap:.6rem; }
+    .logo-icon { width:36px; height:36px; background:rgba(255,255,255,.12); border-radius:10px; display:grid; place-items:center; font-size:1.1rem; }
+    .logo-text { font-size:.82rem; font-weight:700; line-height:1.3; }
+    .logo-sub  { font-size:.68rem; opacity:.5; }
+    .sidebar-nav { flex:1; overflow-y:auto; padding:.75rem 0; }
+    .nav-label { font-size:.65rem; font-weight:600; letter-spacing:1px; text-transform:uppercase; opacity:.4; padding:.75rem 1.25rem .4rem; }
+    .nav-item { display:flex; align-items:center; gap:.75rem; padding:.65rem 1.25rem; font-size:.875rem; font-weight:500; color:rgba(255,255,255,.7); text-decoration:none; cursor:pointer; transition:background .15s; position:relative; }
+    .nav-item:hover { background:rgba(255,255,255,.07); color:white; }
+    .nav-item.active { background:rgba(255,255,255,.12); color:white; }
+    .nav-item.active::before { content:''; position:absolute; left:0; top:0; bottom:0; width:3px; background:#60a5fa; border-radius:0 2px 2px 0; }
+    .nav-icon { font-size:1rem; width:20px; text-align:center; }
+    .soon { margin-left:auto; font-size:.62rem; background:rgba(255,255,255,.08); padding:1px 6px; border-radius:4px; opacity:.6; }
+    .sidebar-footer { padding:1rem 1.25rem; border-top:1px solid rgba(255,255,255,.08); }
+    .sidebar-user { display:flex; align-items:center; gap:.7rem; }
+    .s-av { width:34px; height:34px; border-radius:50%; background:rgba(255,255,255,.15); display:grid; place-items:center; font-size:.9rem; font-weight:600; }
+    .u-name { font-size:.82rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .u-role { font-size:.7rem; opacity:.5; }
+    .btn-lo { background:none; border:none; color:rgba(255,255,255,.4); cursor:pointer; font-size:1rem; }
+    .btn-lo:hover { color:#f87171; }
+
+    .main-wrap { margin-left:var(--sidebar-w); min-height:100vh; display:flex; flex-direction:column; }
+    .top-bar { height:64px; background:white; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; padding:0 1.75rem; position:sticky; top:0; z-index:50; }
+    .top-bar h1 { font-size:1.1rem; font-weight:700; }
+    .bc { font-size:.75rem; color:var(--muted); }
+    .main { flex:1; padding:1.75rem; }
+
+    .card { background:var(--card); border-radius:var(--radius); border:1px solid var(--border); }
+    .card-head { display:flex; align-items:center; justify-content:space-between; padding:1rem 1.25rem; border-bottom:1px solid var(--border); }
+    .card-head h3 { font-size:.9rem; font-weight:700; }
+    .card-body { padding:1.25rem; }
+
+    /* TABEL */
+    .tbl-wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:.875rem; }
+    th { padding:.65rem 1rem; text-align:left; font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.6px; color:var(--muted); background:#f8fafc; border-bottom:1px solid var(--border); white-space:nowrap; }
+    td { padding:.75rem 1rem; border-bottom:1px solid var(--border); }
+    tr:last-child td { border-bottom:none; }
+    tr:hover td { background:#fafafa; }
+    .empty-row td { text-align:center; padding:2rem; color:var(--muted); }
+
+    .badge { display:inline-flex; align-items:center; padding:2px 10px; border-radius:99px; font-size:.72rem; font-weight:700; }
+    .filter-bar { display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; margin-bottom:1rem; }
+    .inp { padding:.55rem .85rem; border:1.5px solid var(--border); border-radius:9px; font-size:.875rem; color:var(--text); outline:none; transition:border-color .2s; background:white; }
+    .inp:focus { border-color:var(--primary); }
+    .inp-sm { padding:.45rem .75rem; font-size:.82rem; }
+    .inp-full { width:100%; }
+
+    .btn-primary { display:inline-flex; align-items:center; gap:.4rem; padding:.6rem 1.1rem; background:var(--primary); color:white; border:none; border-radius:9px; font-size:.875rem; font-weight:600; cursor:pointer; transition:opacity .2s; }
+    .btn-primary:hover { opacity:.9; }
+    .btn-secondary { display:inline-flex; align-items:center; gap:.4rem; padding:.55rem 1rem; background:white; color:var(--text); border:1.5px solid var(--border); border-radius:9px; font-size:.82rem; font-weight:600; cursor:pointer; transition:all .15s; }
+    .btn-secondary:hover { border-color:var(--primary); color:var(--primary); }
+    .btn-sm { padding:.3rem .7rem; font-size:.75rem; border-radius:7px; border:1px solid var(--border); background:white; cursor:pointer; transition:all .15s; white-space:nowrap; }
+    .btn-sm:hover { border-color:var(--primary); color:var(--primary); }
+    .btn-sm.del:hover { border-color:#ef4444; color:#ef4444; }
+
+    .tabs { display:flex; gap:.25rem; margin-bottom:1.25rem; background:white; border:1px solid var(--border); border-radius:10px; padding:.35rem; width:fit-content; }
+    .tab-btn { padding:.45rem 1rem; border-radius:7px; border:none; cursor:pointer; font-size:.82rem; font-weight:600; background:none; color:var(--muted); transition:all .15s; }
+    .tab-btn.active { background:var(--primary); color:white; }
+
+    .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; place-items:center; z-index:1000; padding:1rem; overflow-y:auto; }
+    .modal-overlay.open { display:grid; }
+    .modal { background:white; border-radius:var(--radius); width:100%; max-width:540px; box-shadow:0 20px 60px rgba(0,0,0,.15); }
+    .modal-lg { max-width:680px; }
+    .modal-head { display:flex; align-items:center; justify-content:space-between; padding:1.1rem 1.4rem; border-bottom:1px solid var(--border); }
+    .modal-head h3 { font-size:1rem; font-weight:700; }
+    .modal-close { background:none; border:none; font-size:1.25rem; cursor:pointer; color:var(--muted); }
+    .modal-body { padding:1.4rem; max-height:70vh; overflow-y:auto; }
+    .modal-foot { padding:.9rem 1.4rem; border-top:1px solid var(--border); display:flex; justify-content:flex-end; gap:.6rem; }
+
+    .fg { margin-bottom:.9rem; }
+    .fg label { display:block; font-size:.78rem; font-weight:600; color:var(--muted); margin-bottom:.35rem; }
+    .inp-row { display:grid; grid-template-columns:1fr 1fr; gap:.75rem; }
+    textarea.inp { resize:vertical; min-height:70px; }
+    .info-box { background:#eff6ff; border:1px solid #bfdbfe; border-radius:9px; padding:.75rem 1rem; font-size:.82rem; color:#1e40af; margin-bottom:1rem; line-height:1.6; }
+
+    #toast { position:fixed; bottom:1.5rem; right:1.5rem; padding:.75rem 1.25rem; border-radius:10px; font-size:.875rem; font-weight:500; color:white; z-index:9999; display:none; }
+    #toast.success { background:#16a34a; }
+    #toast.error   { background:#dc2626; }
+    #lo { position:fixed; inset:0; background:white; display:grid; place-items:center; z-index:9999; }
+    .spin { width:36px; height:36px; border:3px solid #e2e8f0; border-top-color:var(--primary); border-radius:50%; animation:spin .7s linear infinite; margin:0 auto 1rem; }
+    @keyframes spin { to{transform:rotate(360deg)} }
+
+    /* ---- Khusus halaman reimburse ---- */
+    .badge.menunggu   { background:#fef3c7; color:#92400e; }
+    .badge.disetujui  { background:#dbeafe; color:#1d4ed8; }
+    .badge.dibayar    { background:#dcfce7; color:#166534; }
+    .badge.ditolak    { background:#fee2e2; color:#991b1b; }
+    .badge.dibatalkan { background:#e2e8f0; color:#475569; }
+    .inp { font-family:inherit; }
+    .inp:focus-visible, button:focus-visible { outline:2px solid var(--bright); outline-offset:2px; }
+    button:disabled { opacity:.55; cursor:not-allowed; }
+    .fg .ket { font-size:.75rem; color:var(--muted); margin-top:.3rem; line-height:1.5; }
+    .bagian { font-size:.95rem; font-weight:700; margin:1.4rem 0 .8rem; padding-top:1.2rem; border-top:1px solid var(--border); }
+    .bagian:first-child { margin-top:0; padding-top:0; border-top:0; }
+    #formR { max-width:820px; }
+    #blokAksi .bagian { margin-top:1.4rem; padding-top:1.2rem; border-top:1px solid var(--border); }
+    .badge { white-space:nowrap; }
+    .baris-rincian { display:grid; grid-template-columns:1fr 170px 40px; gap:.5rem; margin-bottom:.5rem; }
+    .btn-hapus { border:1.5px solid var(--border); background:white; border-radius:9px; cursor:pointer; color:var(--muted); display:grid; place-items:center; min-height:40px; }
+    .btn-hapus:hover:not(:disabled) { border-color:#ef4444; color:#ef4444; }
+    .total { display:flex; justify-content:space-between; align-items:baseline; margin-top:1rem; padding:.8rem 1rem; background:#f8fafc; border-radius:9px; font-size:.875rem; }
+    .total b { font-size:1.2rem; font-variant-numeric:tabular-nums; }
+    .berkas { list-style:none; margin-top:.6rem; }
+    .berkas li { display:flex; justify-content:space-between; align-items:center; gap:.75rem; padding:.45rem .75rem; border:1px solid var(--border); border-radius:9px; margin-bottom:.4rem; font-size:.82rem; }
+    .berkas span { overflow-wrap:anywhere; }
+    .pesan { border-radius:9px; padding:.75rem 1rem; font-size:.85rem; line-height:1.6; margin-top:1rem; }
+    .pesan:empty { display:none; }
+    .pesan.ok    { background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; }
+    .pesan.galat { background:#fef2f2; border:1px solid #fecaca; color:#991b1b; }
+    .rinci { display:grid; grid-template-columns:130px 1fr; gap:.55rem 1rem; font-size:.875rem; }
+    .rinci dt { color:var(--muted); font-weight:600; }
+    .rinci dd { white-space:pre-wrap; overflow-wrap:anywhere; }
+    .rinci .rek { font-size:1.05rem; font-weight:700; user-select:all; }
+    .angka { font-variant-numeric:tabular-nums; white-space:nowrap; font-weight:600; }
+    .kecil { font-size:.75rem; color:var(--muted); }
+    .aksi { display:flex; gap:.6rem; flex-wrap:wrap; }
+    .btn-tolak { padding:.6rem 1.1rem; background:white; color:#b91c1c; border:1.5px solid #fecaca; border-radius:9px; font-size:.875rem; font-weight:600; cursor:pointer; }
+    [hidden] { display:none !important; }
+    @media (max-width:768px) { .rinci { grid-template-columns:1fr; gap:.15rem; } .rinci dd { margin-bottom:.6rem; } }
+    @media (max-width:560px) { .baris-rincian { grid-template-columns:1fr 40px; padding-bottom:.6rem; border-bottom:1px solid var(--border); } .baris-rincian .d { grid-column:1/-1; } #formR .inp-row { grid-template-columns:1fr; gap:0; } }
+  </style>
+  <link rel="stylesheet" href="hris.css">
+  <link rel="stylesheet" href="theme.css">
+  <script src="seasonal-theme.js"></script>
+</head>
+<body>
+<div id="lo">
+  <div class="sk-app" aria-hidden="true">
+    <div class="sk-side">
+      <div class="sk-brand"></div>
+      <div class="sk-nav"></div><div class="sk-nav"></div><div class="sk-nav"></div>
+      <div class="sk-nav"></div><div class="sk-nav"></div><div class="sk-nav"></div>
+      <div class="sk-nav"></div><div class="sk-nav"></div>
+    </div>
+    <div class="sk-main">
+      <div class="sk-head">
+        <div class="sk-head-kiri"><div class="sk-judul"></div><div class="sk-sub"></div></div>
+        <div class="sk-pil"></div>
+      </div>
+      <div class="sk-kartu-baris">
+        <div class="sk-kartu"></div><div class="sk-kartu"></div><div class="sk-kartu"></div><div class="sk-kartu"></div>
+      </div>
+      <div class="sk-panel"></div>
+    </div>
+  </div>
+  <p class="sk-baca" role="status">Memuat halaman…</p>
+  <p class="sk-lama">Masih memuat… kalau terlalu lama, coba muat ulang halaman ini.</p></div>
+<div id="toast"></div>
+
+<aside class="sidebar">
+  <div class="sidebar-brand">
+    <div class="logo-row">
+      <div class="logo-icon"><img src="logo-KMA.png" alt="Logo KMA"></div>
+      <div><div class="logo-text">PT Kawan Menengah Atas</div><div class="logo-sub">HRIS v1.0</div></div>
+    </div>
+  </div>
+  <nav class="sidebar-nav">
+    <div class="nav-label">Menu Utama</div>
+    <a class="nav-item" href="dashboard.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg></span> Dashboard</a>
+    <a class="nav-item" href="karyawan.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span> Data Karyawan</a>
+    <a class="nav-item" href="absensi.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span> Absensi</a>
+    <div class="nav-label" style="margin-top:.5rem;">Manajemen SDM</div>
+    <a class="nav-item" href="cuti.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M22 12a10 10 0 0 0-20 0Z"/><path d="M12 12v8a2 2 0 0 0 4 0"/><path d="M12 2v1"/></svg></span> Cuti & Izin</a>
+    <a class="nav-item" href="payroll.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg></span> Payroll</a>
+    <a class="nav-item" href="pelatihan.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg></span> Pelatihan</a>
+    <div class="nav-label" id="adminNavLbl" style="margin-top:.5rem;display:none;">Administrasi</div>
+    <a class="nav-item" id="navLokasi" style="display:none;" href="lokasi.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M14.1 5.6a2 2 0 0 0 1.8 0l3.6-1.8A1 1 0 0 1 21 4.6v12.8a1 1 0 0 1-.5.9l-4.6 2.3a2 2 0 0 1-1.8 0l-4.2-2.1a2 2 0 0 0-1.8 0l-3.6 1.8A1 1 0 0 1 3 19.4V6.6a1 1 0 0 1 .5-.9l4.6-2.3a2 2 0 0 1 1.8 0Z"/><path d="M15 5.8v15M9 3.2v15"/></svg></span> Lokasi Kantor</a>
+    <a class="nav-item" id="navLaporan" style="display:none;" href="laporan.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/></svg></span> Laporan</a>
+    <a class="nav-item" id="navLog" style="display:none;" href="log-aktivitas.html"><span class="nav-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg></span> Log Aktivitas</a>
+  </nav>
+  <div class="sidebar-footer">
+    <div class="sidebar-user">
+      <div class="s-av" id="sbAv">?</div>
+      <div style="flex:1;min-width:0;"><div class="u-name" id="sbName">—</div><div class="u-role" id="sbRole">—</div></div>
+      <button class="btn-lo" onclick="logout()"><svg class="ic" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg></button>
+    </div>
+  </div>
+</aside>
+<div class="sidebar-overlay" onclick="closeSidebar()"></div>
+
+<div class="main-wrap">
+  <header class="top-bar">
+    <button class="menu-btn" onclick="toggleSidebar()" title="Menu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M3 6h18M3 18h18"/></svg></button>
+    <div><h1><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg> Reimburse</h1><div class="bc">Ajukan penggantian uang pribadi yang dipakai untuk pekerjaan</div></div>
+    <div id="topActions"></div>
+  </header>
+  <main class="main">
+    <div id="tabPeran"></div>
+    <div class="tabs" role="tablist" id="tabs"></div>
+
+    <section class="card" id="panelForm">
+      <form class="card-body" id="formR" novalidate>
+        <h2 class="bagian">Pengeluaran</h2>
+        <div class="inp-row">
+          <div class="fg"><label for="kategori">Kategori *</label><select class="inp inp-full" id="kategori"></select></div>
+          <div class="fg"><label for="tanggal">Tanggal pengeluaran *</label><input class="inp inp-full" id="tanggal" type="date"></div>
+        </div>
+        <div class="fg"><label for="keperluan">Keperluan *</label><textarea class="inp inp-full" id="keperluan" maxlength="1000" placeholder="Untuk apa uangnya dipakai"></textarea></div>
+
+        <h2 class="bagian">Rincian biaya</h2>
+        <div id="rincian"></div>
+        <button class="btn-secondary" type="button" id="btnTambah">Tambah rincian</button>
+        <div class="total"><span>Total reimburse</span><b id="total">Rp 0</b></div>
+
+        <h2 class="bagian">Bukti</h2>
+        <div class="fg"><label for="berkas">Foto struk atau nota *</label>
+          <input class="inp inp-full" id="berkas" type="file" accept="image/jpeg,image/png,application/pdf" multiple>
+          <p class="ket">JPG, PNG, atau PDF. Boleh lebih dari satu, maksimal 10 berkas dan 5 MB per berkas.</p>
+          <ul class="berkas" id="daftarBerkas"></ul></div>
+
+        <h2 class="bagian">Rekening Anda</h2>
+        <div class="inp-row">
+          <div class="fg"><label for="bank">Bank atau e-wallet *</label><input class="inp inp-full" id="bank" maxlength="60" placeholder="Contoh: BCA"></div>
+          <div class="fg"><label for="noRek">Nomor rekening *</label><input class="inp inp-full" id="noRek" inputmode="numeric" maxlength="30" autocomplete="off"></div>
+        </div>
+        <div class="fg"><label for="namaRek">Nama pemilik rekening *</label><input class="inp inp-full" id="namaRek" maxlength="100"></div>
+
+        <button class="btn-primary" id="btnKirim" type="submit">Kirim pengajuan</button>
+        <div class="pesan" id="pesanForm" role="status"></div>
+      </form>
+    </section>
+
+    <section id="panelDaftar" hidden>
+      <div class="filter-bar">
+        <input class="inp inp-sm" id="cari" type="search" placeholder="Cari nomor, nama, atau keperluan" aria-label="Cari pengajuan" style="flex:1;min-width:200px;">
+        <select class="inp inp-sm" id="saring" aria-label="Status"></select>
+        <button class="btn-secondary" id="btnMuat" type="button">Muat ulang</button>
+      </div>
+      <p class="kecil" id="ringkas" style="margin-bottom:.6rem;"></p>
+      <div class="card"><div class="tbl-wrap"><table>
+        <thead><tr><th>Nomor</th><th>Pemohon</th><th>Keperluan</th><th>Total</th><th>Status</th><th>Detail</th></tr></thead>
+        <tbody id="baris"></tbody>
+      </table></div></div>
+    </section>
+  </main>
+</div>
+
+<!-- MODAL: Detail pengajuan -->
+<div class="modal-overlay" id="modalDetail">
+  <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="detailJudul">
+    <div class="modal-head"><h3 id="detailJudul"></h3><button class="modal-close" type="button" aria-label="Tutup" onclick="cm('modalDetail')"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <div class="modal-body">
+      <dl class="rinci" id="detailIsi"></dl>
+      <div id="blokAksi" hidden>
+        <h4 class="bagian">Tindakan</h4>
+        <div class="fg" id="blokCatatan"><label for="catatan" id="labelCatatan"></label><textarea class="inp inp-full" id="catatan" maxlength="500"></textarea></div>
+        <div class="aksi" id="tombolAksi"></div>
+      </div>
+      <div class="pesan galat" id="pesanAksi" role="alert"></div>
+    </div>
+    <div class="modal-foot"><button class="btn-secondary" type="button" onclick="cm('modalDetail')">Tutup</button></div>
+  </div>
+</div>
+
+<script>
+const SUPABASE_URL      = 'https://lguhgtzqcacqjkckcbth.supabase.co'
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxndWhndHpxY2FjcWprY2tjYnRoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIzNTIxNTIsImV4cCI6MjA5NzkyODE1Mn0.hJI-gtGnZvKdIeApSrszdXR9zJI70con4jUVfbuNDHk'
+const { createClient } = supabase
+const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+
+// Aturan sebenarnya (hak, status, total) ada di database: supabase-fase26.sql.
+// Pemeriksaan di halaman ini hanya supaya pesan salahnya muncul lebih cepat.
+const el = id => document.getElementById(id)
+const BUCKET = 'bukti-reimburse'
+const KATEGORI = { transport:'Transport dan perjalanan', operasional:'Operasional kantor', kesehatan:'Kesehatan', lainnya:'Lain-lain' }
+const STATUS = { menunggu:'Menunggu persetujuan', disetujui:'Disetujui, belum dibayar', dibayar:'Sudah dibayar', ditolak:'Ditolak', dibatalkan:'Dibatalkan' }
+const AKSI = {
+  setuju:      { label:'Setujui',               kelas:'btn-primary' },
+  bayar:       { label:'Tandai sudah dibayar',  kelas:'btn-primary',   yakin:'Klik lagi jika sudah ditransfer' },
+  tolak:       { label:'Tolak',                 kelas:'btn-tolak',     alasan:true },
+  batal_bayar: { label:'Batalkan status bayar', kelas:'btn-tolak',     alasan:true },
+  batal:       { label:'Batalkan pengajuan',    kelas:'btn-tolak',     yakin:'Klik lagi untuk membatalkan' },
+}
+const MAKS_BYTE = 5 * 1024 * 1024
+const IKON_X = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>'
+
+let profil = null, hak = { setuju:false, bayar:false }
+let semua = [], peran = 'saya', tabAktif = 'form', dibuka = null, berkas = []
+let idKirim = crypto.randomUUID()   // sama selama kiriman diulang, supaya tak kembar
+
+const rp = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID')
+const angka = s => Number(String(s).replace(/\D/g, ''))
+async function logout() { hapusProfilSidebar(); await sb.auth.signOut(); window.location.href='index.html' }
+function cm(id) { el(id).classList.remove('open') }
+function toast(msg) { const t = el('toast'); t.textContent = msg; t.className = 'success'; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 4000) }
+
+// ---- Formulir ----
+function tambahRincian() {
+  if (el('rincian').children.length >= 30) return
+  const d = document.createElement('div')
+  d.className = 'baris-rincian'
+  d.innerHTML = '<input class="inp d" maxlength="200" placeholder="Contoh: Tol Bekasi ke Jakarta" aria-label="Deskripsi biaya">' +
+    '<input class="inp n" inputmode="numeric" maxlength="15" placeholder="Nominal (Rp)" aria-label="Nominal">' +
+    '<button type="button" class="btn-hapus" aria-label="Hapus rincian">' + IKON_X + '</button>'
+  el('rincian').append(d)
+  hitung()
+}
+const bacaRincian = () => [...el('rincian').children].map(d => ({ deskripsi: d.querySelector('.d').value.trim(), nominal: angka(d.querySelector('.n').value) }))
+function hitung() {
+  el('total').textContent = rp(bacaRincian().reduce((a, x) => a + x.nominal, 0))
+  el('rincian').querySelectorAll('.btn-hapus').forEach(b => { b.disabled = el('rincian').children.length === 1 })
+}
+el('btnTambah').addEventListener('click', () => { tambahRincian(); el('rincian').lastChild.querySelector('.d').focus() })
+el('rincian').addEventListener('click', e => { const b = e.target.closest('.btn-hapus'); if (b) { b.parentElement.remove(); hitung() } })
+el('rincian').addEventListener('input', e => {
+  if (e.target.matches('.n')) { const n = angka(e.target.value); e.target.value = n ? n.toLocaleString('id-ID') : '' }
+  hitung()
+})
+
+// Foto HP bisa di atas 5 MB: diperkecil dulu, tulisan di struk tetap terbaca.
+async function kecilkan(f) {
+  if (f.type === 'application/pdf' || f.size < 1024 * 1024) return f
+  try {
+    const g = await createImageBitmap(f), s = Math.min(1, 2000 / Math.max(g.width, g.height))
+    const c = document.createElement('canvas')
+    c.width = Math.round(g.width * s); c.height = Math.round(g.height * s)
+    c.getContext('2d').drawImage(g, 0, 0, c.width, c.height)
+    const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .85))
+    return b && b.size < f.size ? new File([b], f.name, { type:'image/jpeg' }) : f
+  } catch (e) { return f }
+}
+el('berkas').addEventListener('change', async function () {
+  const pilih = [...this.files]
+  this.value = ''
+  pesanForm('', '')
+  for (const asli of pilih) {
+    if (!['image/jpeg','image/png','application/pdf'].includes(asli.type)) { pesanForm(`${asli.name} tidak bisa dipakai. Bukti harus JPG, PNG, atau PDF.`, 'galat'); continue }
+    const f = await kecilkan(asli)
+    if (f.size > MAKS_BYTE) { pesanForm(`${asli.name} lebih dari 5 MB.`, 'galat'); continue }
+    if (berkas.length >= 10) { pesanForm('Maksimal 10 bukti.', 'galat'); break }
+    berkas.push({ f, nama: asli.name, path: null })
+  }
+  gambarBerkas()
+})
+function gambarBerkas() {
+  el('daftarBerkas').innerHTML = berkas.map((b, i) => `<li><span>${escHtml(b.nama)}</span><button type="button" class="btn-sm del" data-i="${i}">Hapus</button></li>`).join('')
+}
+el('daftarBerkas').addEventListener('click', e => {
+  const b = e.target.closest('[data-i]')
+  if (!b) return
+  const [x] = berkas.splice(Number(b.dataset.i), 1)
+  if (x.path) sb.storage.from(BUCKET).remove([x.path])   // sisa kiriman yang gagal
+  gambarBerkas()
+})
+
+function pesanForm(teks, jenis) { el('pesanForm').className = 'pesan ' + jenis; el('pesanForm').textContent = teks }
+// Mengembalikan [elemen, pesan] untuk isian pertama yang belum benar.
+function cariSalah(d) {
+  if (!d.kategori) return [el('kategori'), 'Kategori belum dipilih.']
+  if (!d.tanggal) return [el('tanggal'), 'Tanggal pengeluaran belum diisi.']
+  if (d.tanggal > tanggalLokal()) return [el('tanggal'), 'Tanggal pengeluaran melewati hari ini.']
+  if (!d.keperluan) return [el('keperluan'), 'Keperluan belum diisi.']
+  const i = d.rincian.findIndex(x => !x.deskripsi || !x.nominal)
+  if (i >= 0) return [el('rincian').children[i].querySelector(d.rincian[i].deskripsi ? '.n' : '.d'), `Rincian ke-${i + 1} belum lengkap.`]
+  if (!berkas.length) return [el('berkas'), 'Lampirkan minimal satu bukti.']
+  if (!d.bank) return [el('bank'), 'Bank belum diisi.']
+  if (!/^\d{5,25}$/.test(d.no_rekening)) return [el('noRek'), 'Nomor rekening harus 5 sampai 25 angka.']
+  if (!d.nama_rekening) return [el('namaRek'), 'Nama pemilik rekening belum diisi.']
+  return null
+}
+el('formR').addEventListener('submit', async function (e) {
+  e.preventDefault()
+  const d = { id_kirim: idKirim, kategori: el('kategori').value, tanggal: el('tanggal').value, keperluan: el('keperluan').value.trim(),
+    rincian: bacaRincian(), bank: el('bank').value.trim(), no_rekening: el('noRek').value.replace(/[\s.-]/g, ''), nama_rekening: el('namaRek').value.trim() }
+  const salah = cariSalah(d)
+  if (salah) { pesanForm(salah[1], 'galat'); salah[0].focus(); return }
+  const tombol = el('btnKirim')
+  tombol.disabled = true; tombol.textContent = 'Mengirim…'; pesanForm('', '')
+  try {
+    for (const b of berkas) {
+      if (b.path) continue                 // sudah terunggah di percobaan sebelumnya
+      const ext = { 'application/pdf':'pdf', 'image/png':'png' }[b.f.type] || 'jpg'
+      const path = `${profil.id}/${idKirim}/${crypto.randomUUID()}.${ext}`
+      const { error } = await sb.storage.from(BUCKET).upload(path, b.f, { contentType: b.f.type })
+      if (error) throw new Error(`Bukti ${b.nama} gagal diunggah.`)
+      b.path = path
+    }
+    d.bukti = berkas.map(b => ({ path: b.path, nama: b.nama }))
+    const { data: nomor, error } = await sb.rpc('ajukan_reimburse', { p: d })
+    if (error) throw new Error(error.message)
+    kosongkan()
+    pesanForm(`Pengajuan ${nomor} terkirim. Pantau statusnya di tab Pengajuan saya.`, 'ok')
+    muat()
+  } catch (err) {
+    pesanForm(err.message + ' Isian Anda masih tersimpan di form ini.', 'galat')
+  }
+  tombol.disabled = false; tombol.textContent = 'Kirim pengajuan'
+})
+// Rekening sengaja tidak dikosongkan: biasanya sama untuk pengajuan berikutnya.
+function kosongkan() {
+  idKirim = crypto.randomUUID(); berkas = []
+  el('kategori').value = ''; el('tanggal').value = ''; el('keperluan').value = ''
+  el('rincian').textContent = ''
+  tambahRincian(); gambarBerkas()
+}
+function isiRekeningTerakhir() {
+  const r = semua.find(x => x.karyawan_id === profil.id)
+  if (!r || el('noRek').value || el('bank').value) return
+  el('bank').value = r.bank; el('noRek').value = r.no_rekening; el('namaRek').value = r.nama_rekening
+}
+
+// ---- Daftar ----
+const petugas = () => hak.setuju || hak.bayar
+const milikSaya = r => r.karyawan_id === profil.id
+// Milik sendiri tidak masuk antrean: harus diputuskan petugas lain.
+const perluProses = r => !milikSaya(r) && ((r.status === 'menunggu' && hak.setuju) || (r.status === 'disetujui' && hak.bayar))
+
+async function muat() {
+  el('btnMuat').disabled = true
+  // Dibatasi API 1000 baris per permintaan, jadi diambil bertahap sampai habis.
+  const hasil = []
+  let galat = null
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await sb.from('reimburse').select('*').order('created_at', { ascending:false }).order('id').range(i, i + 999)
+    if (error) { galat = error; break }
+    hasil.push(...data)
+    if (data.length < 1000) break
+  }
+  el('btnMuat').disabled = false
+  if (galat) { el('baris').innerHTML = '<tr class="empty-row"><td colspan="6">Data gagal dimuat. Tekan Muat ulang.</td></tr>'; return }
+  semua = hasil
+  isiRekeningTerakhir()
+  gambarTab(); gambarDaftar()
+}
+function gambarTab() {
+  const n = semua.filter(perluProses).length
+  const daftar = peran === 'kelola' ? [['proses', 'Perlu diproses'], ['semua', 'Semua pengajuan']] : [['form', 'Buat pengajuan'], ['saya', 'Pengajuan saya']]
+  if (!daftar.some(t => t[0] === tabAktif)) tabAktif = daftar[0][0]
+  el('tabs').innerHTML = daftar.map(t => `<button class="tab-btn${t[0] === tabAktif ? ' active' : ''}" role="tab" aria-selected="${t[0] === tabAktif}" data-tab="${t[0]}">${t[1]}${t[0] === 'proses' && n ? ` (${n})` : ''}</button>`).join('')
+  el('panelForm').hidden = tabAktif !== 'form'
+  el('panelDaftar').hidden = tabAktif === 'form'
+  el('saring').hidden = tabAktif === 'proses'
+}
+el('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tabAktif = b.dataset.tab; gambarTab(); gambarDaftar() } })
+
+const lencana = s => `<span class="badge ${STATUS[s] ? s : ''}">${escHtml(STATUS[s] || s)}</span>`
+function gambarDaftar() {
+  if (tabAktif === 'form') return
+  const q = el('cari').value.trim().toLowerCase(), s = tabAktif === 'proses' ? '' : el('saring').value
+  const lihat = semua.filter(tabAktif === 'proses' ? perluProses : tabAktif === 'saya' ? milikSaya : () => true)
+    .filter(r => !s || r.status === s)
+    .filter(r => !q || [r.nomor, r.nama_pemohon, r.divisi_pemohon, r.keperluan].join(' ').toLowerCase().includes(q))
+  if (tabAktif === 'proses') lihat.reverse()   // yang paling lama menunggu di atas
+  // Yang ditolak/dibatalkan bukan uang keluar, jadi tidak dijumlahkan (kecuali memang sedang disaring).
+  const gugur = s ? [] : lihat.filter(r => ['ditolak', 'dibatalkan'].includes(r.status))
+  el('ringkas').textContent = lihat.length ? `${lihat.length} pengajuan, total ${rp(lihat.filter(r => !gugur.includes(r)).reduce((a, r) => a + Number(r.total), 0))}` +
+    (gugur.length ? ` (tanpa ${gugur.length} yang ditolak atau dibatalkan)` : '') : ''
+  el('baris').innerHTML = lihat.length ? lihat.map(r => `<tr>
+      <td><div><strong style="font-weight:600;white-space:nowrap">${escHtml(r.nomor)}</strong><div class="kecil">${escHtml(tglIndo(tanggalLokal(new Date(r.created_at))))}</div></div></td>
+      <td><div>${escHtml(r.nama_pemohon)}<div class="kecil">${escHtml(r.divisi_pemohon || '')}</div></div></td>
+      <td><div>${escHtml(r.keperluan.length > 80 ? r.keperluan.slice(0, 80) + '…' : r.keperluan)}<div class="kecil">${escHtml(KATEGORI[r.kategori] || r.kategori)}</div></div></td>
+      <td class="angka">${rp(r.total)}</td>
+      <td>${lencana(r.status)}</td>
+      <td><button class="btn-sm" type="button" data-detail="${escHtml(r.id)}">Lihat</button></td>
+    </tr>`).join('')
+    : `<tr class="empty-row"><td colspan="6">${q || s ? 'Tidak ada pengajuan yang cocok.' : tabAktif === 'proses' ? 'Tidak ada yang perlu diproses.' : 'Belum ada pengajuan.'}</td></tr>`
+}
+el('baris').addEventListener('click', e => { const b = e.target.closest('[data-detail]'); if (b) bukaDetail(b.dataset.detail) })
+
+// ---- Detail & tindakan ----
+function aksiBoleh(r) {
+  if (milikSaya(r)) return r.status === 'menunggu' ? ['batal'] : []
+  if (r.status === 'menunggu')  return [...(hak.setuju ? ['setuju'] : []), ...(petugas() ? ['tolak'] : [])]
+  if (r.status === 'disetujui') return [...(hak.bayar ? ['bayar'] : []), ...(petugas() ? ['tolak'] : [])]
+  if (r.status === 'dibayar')   return hak.bayar ? ['batal_bayar'] : []
+  return []
+}
+async function bukaDetail(id) {
+  const r = dibuka = semua.find(x => x.id === id)
+  if (!r) return
+  el('detailJudul').textContent = r.nomor + ' · ' + rp(r.total)
+  const isi = [['Status', lencana(r.status)], ['Pemohon', escHtml(r.nama_pemohon + (r.divisi_pemohon ? ' (' + r.divisi_pemohon + ')' : ''))],
+    ['Kategori', escHtml(KATEGORI[r.kategori] || r.kategori)], ['Tanggal', escHtml(tglIndo(r.tanggal))], ['Keperluan', escHtml(r.keperluan)],
+    ['Rincian', r.rincian.map(x => escHtml(x.deskripsi) + ': <span class="angka">' + rp(x.nominal) + '</span>').join('\n')],
+    ['Transfer ke', escHtml(r.bank) + ' <span class="rek">' + escHtml(r.no_rekening) + '</span>\na.n. ' + escHtml(r.nama_rekening)],
+    ['Bukti', r.bukti.map((b, i) => `<button type="button" class="btn-sm" data-bukti="${i}">${escHtml(b.nama)}</button>`).join(' ')],
+    ['Riwayat', '<span id="riwayat">Memuat…</span>']]
+  el('detailIsi').innerHTML = isi.map(x => `<dt>${x[0]}</dt><dd>${x[1]}</dd>`).join('')
+
+  const aksi = aksiBoleh(r), sendiri = milikSaya(r)
+  el('blokAksi').hidden = !aksi.length
+  el('blokCatatan').hidden = sendiri
+  el('catatan').value = ''; el('pesanAksi').textContent = ''
+  el('labelCatatan').textContent = aksi.includes('batal_bayar') ? 'Alasan *' : 'Catatan untuk pemohon (wajib bila menolak)'
+  el('tombolAksi').innerHTML = aksi.map(a => `<button type="button" class="${AKSI[a].kelas}" data-aksi="${a}">${AKSI[a].label}</button>`).join('')
+  el('modalDetail').classList.add('open')
+
+  const { data, error } = await sb.from('reimburse_riwayat').select('waktu,aktor_nama,aksi,catatan').eq('reimburse_id', id).order('id')
+  if (dibuka !== r) return               // sudah pindah ke pengajuan lain
+  el('riwayat').textContent = error ? 'Riwayat gagal dimuat.' : data.map(h =>
+    new Date(h.waktu).toLocaleString('id-ID', { day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }) +
+    ' · ' + h.aksi + ' oleh ' + h.aktor_nama + (h.catatan ? '\n“' + h.catatan + '”' : '')).join('\n')
+}
+el('detailIsi').addEventListener('click', async e => {
+  const b = e.target.closest('[data-bukti]')
+  if (!b) return
+  // Tab dibuka lebih dulu: membukanya sesudah menunggu server diblokir browser HP.
+  const w = window.open('', '_blank')
+  const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(dibuka.bukti[Number(b.dataset.bukti)].path, 120)
+  if (error) { if (w) w.close(); el('pesanAksi').textContent = 'Bukti gagal dibuka. Coba lagi.'; return }
+  if (w) { w.opener = null; w.location.href = data.signedUrl } else window.location.href = data.signedUrl
+})
+el('tombolAksi').addEventListener('click', async e => {
+  const b = e.target.closest('[data-aksi]')
+  if (!b) return
+  const a = b.dataset.aksi, catatan = el('catatan').value.trim(), r = dibuka
+  el('pesanAksi').textContent = ''
+  if (AKSI[a].alasan && !catatan) { el('pesanAksi').textContent = 'Tulis alasannya dulu.'; el('catatan').focus(); return }
+  if (AKSI[a].yakin && !b.dataset.yakin) {
+    b.dataset.yakin = '1'; b.textContent = AKSI[a].yakin
+    setTimeout(() => { if (!b.disabled) { delete b.dataset.yakin; b.textContent = AKSI[a].label } }, 6000)
+    return
+  }
+  const tombol = el('tombolAksi').querySelectorAll('button')
+  tombol.forEach(x => { x.disabled = true })
+  const { error } = await sb.rpc('putuskan_reimburse', { p_id: r.id, p_aksi: a, p_catatan: catatan || null })
+  if (error) {
+    tombol.forEach(x => { x.disabled = false }); delete b.dataset.yakin; b.textContent = AKSI[a].label
+    el('pesanAksi').textContent = error.message
+    return
+  }
+  cm('modalDetail')
+  toast(r.nomor + ' tersimpan')
+  muat()
+})
+
+el('cari').addEventListener('input', gambarDaftar)
+el('saring').addEventListener('change', gambarDaftar)
+el('btnMuat').addEventListener('click', muat)
+document.addEventListener('keydown', e => { if (e.key === 'Escape') cm('modalDetail') })
+
+async function init() {
+  const { data:{ session } } = await sb.auth.getSession()
+  if (!session) { window.location.href='index.html'; return }
+  isiSidebarProfil(ambilProfilSidebar(session.user.id))
+
+  const [kRes, hRes] = await Promise.all([
+    sb.from('karyawan').select('id,nama_lengkap,role,foto_url,status').eq('id', session.user.id).single(),
+    sb.rpc('hak_reimburse')
+  ])
+  const k = kRes.data
+  if (!k) { el('lo').querySelector('.sk-baca').textContent = 'Profil gagal dimuat. Muat ulang halaman.'; return }
+  if (!(await guardKaryawanAktif(sb, k.status))) return
+  profil = k; hak = hRes.data || hak
+  if (typeof notifPermissionGranted === 'function' && notifPermissionGranted()) startNotifListener(sb, k.id)
+  simpanProfilSidebar(session.user.id, k)
+  isiSidebarProfil({ nama: k.nama_lengkap, role: k.role, foto: k.foto_url })
+  if (k.role === 'hr_admin') ['adminNavLbl','navLokasi','navLaporan','navLog'].forEach(id => { el(id).style.display = '' })
+
+  el('kategori').innerHTML = '<option value="">Pilih kategori</option>' + Object.entries(KATEGORI).map(x => `<option value="${x[0]}">${x[1]}</option>`).join('')
+  el('saring').innerHTML = '<option value="">Semua status</option>' + Object.entries(STATUS).map(x => `<option value="${x[0]}">${x[1]}</option>`).join('')
+  el('tanggal').max = tanggalLokal()
+  el('namaRek').value = k.nama_lengkap || ''
+  kosongkan()
+  if (petugas()) pasangTabPeran('tabPeran', t => { peran = t; gambarTab(); gambarDaftar() }, { labelKelola: 'Kelola Reimburse' })
+  else gambarTab()
+  el('lo').style.display = 'none'
+  muat()
+}
+
+init()
+
+// ===== MOBILE SIDEBAR TOGGLE =====
+function toggleSidebar() { document.body.classList.toggle('nav-open') }
+function closeSidebar()   { document.body.classList.remove('nav-open') }
+;(function(){ const p = location.pathname.split('/').pop() || 'dashboard.html'; document.querySelectorAll('.bottom-nav .bn-item[href]').forEach(el=>{ if(el.getAttribute('href')===p) el.classList.add('active') }) })()
+</script>
+
+<!-- BOTTOM NAV (mobile only) -->
+<nav class="bottom-nav">
+  <a class="bn-item" href="dashboard.html"><span class="bn-icon"><svg class="ic" viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg></span><span class="bn-label">Home</span></a>
+  <a class="bn-item" href="absensi.html"><span class="bn-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span><span class="bn-label">Absensi</span></a>
+  <a class="bn-item" href="cuti.html"><span class="bn-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M22 12a10 10 0 0 0-20 0Z"/><path d="M12 12v8a2 2 0 0 0 4 0"/><path d="M12 2v1"/></svg></span><span class="bn-label">Cuti</span></a>
+  <a class="bn-item" href="payroll.html"><span class="bn-icon"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg></span><span class="bn-label">Payroll</span></a>
+  <button class="bn-item" onclick="toggleSidebar()"><span class="bn-icon"><svg class="ic" viewBox="0 0 24 24"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg></span><span class="bn-label">Menu</span></button>
+</nav>
+<script src="responsive-tables.js"></script>
+<script src="pwa-register.js"></script>
+</body>
+</html>
