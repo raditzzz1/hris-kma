@@ -507,7 +507,7 @@ el('baris').addEventListener('click', e => { const b = e.target.closest('[data-d
 // ---- Detail & tindakan ----
 function aksiBoleh(r) {
   if (milikSaya(r)) return r.status === 'menunggu' ? ['batal'] : []
-  if (r.status === 'menunggu')  return [...(hak.setuju ? ['setuju'] : []), ...(petugas() ? ['tolak'] : [])]
+  if (r.status === 'menunggu')  return hak.setuju ? ['setuju', 'tolak'] : []
   if (r.status === 'disetujui') return [...(hak.bayar ? ['bayar'] : []), ...(petugas() ? ['tolak'] : [])]
   if (r.status === 'dibayar')   return hak.bayar ? ['batal_bayar'] : []
   return []

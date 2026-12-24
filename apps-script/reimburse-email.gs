@@ -12,7 +12,7 @@
 //              email masuk ke pemilik script saja.
 //
 // Nomor rekening dan bukti SENGAJA tidak ikut di email: keduanya hanya bisa
-// dilihat di HRIS oleh pemohon, Manager, dan HR.
+// dilihat di HRIS oleh pemohon, Manager, Finance, dan HR.
 
 const SUPABASE_URL = 'https://lguhgtzqcacqjkckcbth.supabase.co';
 // Kunci "anon" memang untuk publik (sama dengan yang ada di halaman HRIS).
@@ -119,7 +119,7 @@ function kirim_(r, atur) {
   ];
   const url = /^https:\/\//.test(atur.URL_HRIS || '') ? atur.URL_HRIS.replace(/\/+$/, '') + '/reimburse.html' : '';
   const pembuka = 'Ada pengajuan reimburse baru yang menunggu keputusan Manager atau HR.';
-  const catatan = 'Bukti dan nomor rekening bisa dilihat Manager dan HR di HRIS. Email ini hanya pemberitahuan; keputusan dilakukan di HRIS.';
+  const catatan = 'Bukti dan nomor rekening bisa dilihat Manager, Finance, dan HR di HRIS. Finance mentransfer setelah pengajuan disetujui.';
   const ujian = uji ? 'Mode uji. Aslinya untuk: ' + tujuan.join(', ') : '';
 
   MailApp.sendEmail({

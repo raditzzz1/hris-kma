@@ -69,7 +69,7 @@ function tglIndo (iso, opsi) {
 // #editRole (karyawan.html), dan di constraint karyawan_role_check.
 // Ini hanya untuk DITAMPILKAN; hak akses ditentukan database (RLS).
 function labelRole (role) {
-  return ({ hr_admin: 'HR Admin', manager: 'Manager', karyawan: 'Karyawan' })[role] || role || '—'
+  return ({ hr_admin: 'HR Admin', manager: 'Manager', finance: 'Finance', karyawan: 'Karyawan' })[role] || role || '—'
 }
 
 // ============================================================

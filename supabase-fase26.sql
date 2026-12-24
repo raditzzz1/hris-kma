@@ -1,14 +1,15 @@
 -- ============================================================
--- FASE 26 — ROLE "MANAGER" + REIMBURSE KARYAWAN
+-- FASE 26 — ROLE "MANAGER" & "FINANCE" + REIMBURSE KARYAWAN
 -- Jalankan di Supabase: SQL Editor > New Query
 -- ============================================================
 -- ISI
 --   1. Role baru `manager`, di antara HR Admin dan karyawan. BUKAN role
 --      manager lama (dihapus 2026-07-10); semua policy lamanya sudah tidak ada,
 --      dan fungsi is_manager() yang tersisa tidak dipakai policy mana pun.
---      Satu-satunya hak tambahannya: memutuskan reimburse. Semua policy lain
---      mengecek tepat 'hr_admin', jadi di luar reimburse ia tetap karyawan
---      biasa (tak bisa melihat gaji atau data orang lain).
+--      Role baru `finance`: mentransfer dan menandai reimburse sudah dibayar.
+--      Hak tambahan keduanya hanya di reimburse. Semua policy lain mengecek
+--      tepat 'hr_admin', jadi di luar itu mereka tetap karyawan biasa (tak
+--      bisa melihat gaji atau data orang lain).
 --   2. Tabel reimburse + riwayat keputusannya.
 --   3. Penyimpanan bukti yang PRIVAT.
 --
@@ -17,9 +18,11 @@
 --            -> ditolak (alasan wajib; bisa juga dari 'disetujui')
 --            -> dibatalkan (oleh pemohon, selama masih menunggu)
 --   dibayar  -> disetujui (batal bayar, alasan wajib)
+--   Manager menyetujui, Finance membayar, HR Admin bisa keduanya (cadangan).
+--   Finance hanya bisa menolak yang SUDAH disetujui (mis. rekening salah).
 --
 -- SIAPA YANG BERHAK hanya ditentukan di bagian 2. Kalau nanti jalurnya
--- berubah (mis. pembayaran khusus finance), ubah dua fungsi di sana saja.
+-- berubah, ubah dua fungsi di sana (dan daftar role di dashboard.html).
 --
 -- Tidak ada policy INSERT/UPDATE/DELETE di kedua tabel: semua penulisan lewat
 -- fungsi, supaya total, status, dan riwayat tak bisa dikarang lewat API.
@@ -33,7 +36,7 @@
 -- ============================================================
 ALTER TABLE karyawan DROP CONSTRAINT IF EXISTS karyawan_role_check;
 ALTER TABLE karyawan ADD  CONSTRAINT karyawan_role_check
-  CHECK (role IN ('karyawan', 'manager', 'hr_admin'));
+  CHECK (role IN ('karyawan', 'finance', 'manager', 'hr_admin'));
 
 
 -- ============================================================
@@ -54,7 +57,7 @@ SET search_path = public, pg_temp AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.karyawan
      WHERE id = auth.uid() AND status = 'aktif'
-       AND role IN ('manager', 'hr_admin'));
+       AND role IN ('finance', 'hr_admin'));
 $$;
 
 -- Boleh melihat semua pengajuan = punya salah satu hak di atas.
@@ -318,7 +321,8 @@ BEGIN
       RAISE EXCEPTION 'Reimburse milik sendiri harus diputuskan petugas lain.' USING ERRCODE = 'insufficient_privilege';
     END IF;
     IF NOT ((p_aksi = 'setuju' AND public.boleh_setujui_reimburse())
-         OR (p_aksi = 'tolak'  AND public.petugas_reimburse())
+         OR (p_aksi = 'tolak'  AND (public.boleh_setujui_reimburse()
+              OR (v_r.status = 'disetujui' AND public.boleh_bayar_reimburse())))
          OR (p_aksi IN ('bayar', 'batal_bayar') AND public.boleh_bayar_reimburse())) THEN
       RAISE EXCEPTION 'Anda tidak berhak melakukan tindakan ini.' USING ERRCODE = 'insufficient_privilege';
     END IF;
