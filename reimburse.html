@@ -233,9 +233,12 @@
         <div class="total"><span>Total pengajuan</span><b id="total">Rp 0</b></div>
 
         <h2 class="bagian">Bukti</h2>
-        <div class="fg"><label for="berkas">Lampirkan bukti *</label>
-          <input class="inp inp-full" id="berkas" type="file" accept="image/jpeg,image/png,application/pdf" multiple>
-          <p class="ket">JPG, PNG, atau PDF. Boleh lebih dari satu, maksimal 10 berkas dan 5 MB per berkas. Pilih jenis bukti untuk tiap berkas.</p>
+        <div class="inp-row">
+          <div class="fg"><label for="jenisBukti">Jenis bukti *</label><select class="inp inp-full" id="jenisBukti"></select></div>
+          <div class="fg"><label for="berkas">Lampirkan bukti *</label>
+            <input class="inp inp-full" id="berkas" type="file" accept="image/jpeg,image/png,application/pdf" multiple></div>
+        </div>
+        <div class="fg"><p class="ket" style="margin-top:0">Pilih jenisnya dulu, lalu berkasnya. Untuk jenis lain, ulangi langkah yang sama. JPG, PNG, atau PDF, maksimal 10 berkas dan 5 MB per berkas.</p>
           <ul class="berkas" id="daftarBerkas"></ul></div>
 
         <h2 class="bagian">Transfer ke</h2>
@@ -402,19 +405,21 @@ async function kecilkan(f) {
     return b && b.size < f.size ? new File([b], f.name, { type:'image/jpeg' }) : f
   } catch (e) { return f }
 }
+const opsiJenis = dipilih => '<option value="">Pilih jenis bukti</option>' +
+  [...JENIS_BUKTI, 'lain'].map(j => `<option value="${j}"${dipilih === j ? ' selected' : ''}>${j === 'lain' ? 'Lain-lain (isi sendiri)' : j}</option>`).join('')
 // Pemilih berkas, dipakai dua kali: bukti pengajuan (dengan jenis) dan bukti transfer.
 function pemilihBerkas(idInput, idDaftar, denganJenis, pesan) {
   const isi = []
   const buang = b => { if (b.path) sb.storage.from(BUCKET).remove([b.path]) }   // sisa kiriman yang gagal
   function gambar() {
     el(idDaftar).innerHTML = isi.map((b, i) => `<li><span>${escHtml(b.nama)}</span>` + (denganJenis
-      ? `<select class="inp inp-sm" data-jenis="${i}" aria-label="Jenis bukti ${escHtml(b.nama)}"><option value="">Pilih jenis bukti</option>` +
-        [...JENIS_BUKTI, 'lain'].map(j => `<option value="${j}"${b.jenis === j ? ' selected' : ''}>${j === 'lain' ? 'Lain-lain (isi sendiri)' : j}</option>`).join('') + '</select>' +
+      ? `<select class="inp inp-sm" data-jenis="${i}" aria-label="Jenis bukti ${escHtml(b.nama)}">` + opsiJenis(b.jenis) + '</select>' +
         (b.jenis === 'lain' ? `<input class="inp inp-sm" data-lain="${i}" maxlength="60" placeholder="Contoh: Struk tol" aria-label="Tulis jenis bukti" value="${escHtml(b.lain)}">` : '')
       : '') + `<button type="button" class="btn-sm del" data-buang="${i}">Hapus</button></li>`).join('')
   }
   el(idInput).addEventListener('change', async function () {
-    const pilih = [...this.files]
+    const pilih = [...this.files], jenis = denganJenis ? el('jenisBukti').value : ''
+    if (denganJenis) el('jenisBukti').value = ''   // berkas berikutnya bisa beda jenis
     this.value = ''
     pesan('')
     for (const asli of pilih) {
@@ -422,7 +427,7 @@ function pemilihBerkas(idInput, idDaftar, denganJenis, pesan) {
       const f = await kecilkan(asli)
       if (f.size > MAKS_BYTE) { pesan(`${asli.name} lebih dari 5 MB.`); continue }
       if (isi.length >= 10) { pesan('Maksimal 10 berkas.'); break }
-      isi.push({ f, nama: asli.name, path: null, jenis: '', lain: '' })
+      isi.push({ f, nama: asli.name, path: null, jenis, lain: '' })
     }
     gambar()
   })
@@ -457,6 +462,7 @@ function pemilihBerkas(idInput, idDaftar, denganJenis, pesan) {
     }
   }
 }
+el('jenisBukti').innerHTML = opsiJenis('')
 const bukti = pemilihBerkas('berkas', 'daftarBerkas', true, t => pesanForm(t, 'galat'))
 const buktiBayar = pemilihBerkas('berkasBayar', 'daftarBayar', false, t => { el('pesanAksi').textContent = t })
 
