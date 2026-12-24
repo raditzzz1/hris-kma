@@ -299,6 +299,9 @@ const BUCKET = 'bukti-reimburse'
 // Alamat web app pengirim email (kode: apps-script/reimburse-email.gs).
 // Kosong = email belum tersambung; pengajuan tetap tersimpan seperti biasa.
 const EMAIL_API = 'https://script.google.com/macros/s/AKfycbwSsDH7tIclfwSQfMNZq3J2DUAu5aoK4LaYO266mQ3PbURc2ZAQ5uM5FQlVLbDcyI2N/exec'
+// Alamat web app penyalin bukti ke Google Drive (kode: apps-script/reimburse-drive.gs).
+// Kosong = belum dipasang, tidak ada yang disalin.
+const DRIVE_API = ''
 const KATEGORI = { transport:'Transport dan perjalanan', operasional:'Operasional kantor', kesehatan:'Kesehatan',
   kol:'KOL', affiliate:'Affiliate', creative:'Creative', live:'Live', crm:'CRM', b2b:'B2B', event_marketing:'Event Marketing', lainnya:'Lain-lain' }
 const JENIS_BUKTI = ['Quotation', 'Invoice', 'Result Challenge']   // selain ini: diisi sendiri
@@ -521,21 +524,26 @@ function isiRekeningTerakhir() {
 // dicoba lagi tiap ada yang membuka halaman ini; script mencegah kiriman ganda.
 // Dikabarkan di tiap tahap: masuk, menunggu BoD, siap transfer, dibayar, ditolak.
 const KUNCI_KABAR = 'hris.reimburse.dikabari'
-async function kabariEmail() {
-  if (!EMAIL_API) return
+const kabariEmail = () => kabariSkrip(EMAIL_API, KUNCI_KABAR, 7, r => r.status !== 'dibatalkan')
+// Bukti disalin ke Drive saat diajukan, lalu bukti transfernya saat dibayar.
+const salinKeDrive = () => kabariSkrip(DRIVE_API, 'hris.reimburse.disalin', 60, () => true, r => r.dibayar_pada || '')
+// Memanggil Apps Script untuk pengajuan yang tahapnya belum pernah dikerjakan dari
+// browser ini. Yang gagal tidak ditandai, jadi dicoba lagi saat halaman dibuka.
+async function kabariSkrip(api, simpanan, hari, pilih, tahap = r => r.status + ':' + (r.dibayar_pada || '')) {
+  if (!api) return
   let sudah = []
-  try { sudah = JSON.parse(localStorage.getItem(KUNCI_KABAR)) || [] } catch (e) {}
-  const batas = Date.now() - 7 * 86400000
-  const kunci = r => [r.id, r.status, r.dibayar_pada || ''].join(':')
-  const baru = semua.filter(r => r.status !== 'dibatalkan' && new Date(r.updated_at) > batas && !sudah.includes(kunci(r))).slice(0, 20)
+  try { sudah = JSON.parse(localStorage.getItem(simpanan)) || [] } catch (e) {}
+  const batas = Date.now() - hari * 86400000
+  const kunci = r => r.id + ':' + tahap(r)
+  const baru = semua.filter(r => pilih(r) && new Date(r.updated_at) > batas && !sudah.includes(kunci(r))).slice(0, 20)
   const id = baru.map(r => r.id)
   if (!id.length) return
   try {
     const { data:{ session } } = await sb.auth.getSession()
     // Tanpa header Content-Type khusus: Apps Script tidak melayani preflight.
-    const h = await (await fetch(EMAIL_API, { method:'POST', body: JSON.stringify({ token: session.access_token, id }) })).json()
-    if (h.ok) localStorage.setItem(KUNCI_KABAR, JSON.stringify([...sudah, ...baru.filter(r => h.terkirim.includes(r.id)).map(kunci)].slice(-300)))
-  } catch (e) { console.warn('Email request payment belum terkirim:', e) }
+    const h = await (await fetch(api, { method:'POST', body: JSON.stringify({ token: session.access_token, id }) })).json()
+    if (h.ok) localStorage.setItem(simpanan, JSON.stringify([...sudah, ...baru.filter(r => h.terkirim.includes(r.id)).map(kunci)].slice(-300)))
+  } catch (e) { console.warn('Apps Script request payment belum berhasil:', e) }
 }
 
 // ---- Daftar ----
@@ -562,7 +570,7 @@ async function muat() {
   semua = hasil
   isiRekeningTerakhir()
   gambarTab(); gambarDaftar()
-  kabariEmail()   // tidak ditunggu: pengajuannya sudah aman tersimpan
+  kabariEmail(); salinKeDrive()   // tidak ditunggu: pengajuannya sudah aman tersimpan
 }
 function gambarTab() {
   const n = semua.filter(perluProses).length
