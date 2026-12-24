@@ -1115,7 +1115,7 @@ async function loadKaryawan () {
 
   allKaryawan = data || []
   renderTable(allKaryawan)
-  renderStats(allKaryawan)
+  renderStats(allKaryawan.filter(k => k.role !== 'bod'))  // BoD bukan karyawan
 }
 
 // Badge kecil di bawah status: cuti/izin yang sedang BERJALAN hari ini.
