@@ -105,7 +105,7 @@
     @keyframes spin { to{transform:rotate(360deg)} }
 
     /* ---- Khusus halaman reimburse ---- */
-    .badge.menunggu   { background:#fef3c7; color:#92400e; }
+    .badge.menunggu, .badge.menunggu_bod { background:#fef3c7; color:#92400e; }
     .badge.disetujui  { background:#dbeafe; color:#1d4ed8; }
     .badge.dibayar    { background:#dcfce7; color:#166534; }
     .badge.ditolak    { background:#fee2e2; color:#991b1b; }
@@ -290,7 +290,7 @@ const BUCKET = 'bukti-reimburse'
 // Kosong = email belum tersambung; pengajuan tetap tersimpan seperti biasa.
 const EMAIL_API = ''
 const KATEGORI = { transport:'Transport dan perjalanan', operasional:'Operasional kantor', kesehatan:'Kesehatan', lainnya:'Lain-lain' }
-const STATUS = { menunggu:'Menunggu persetujuan', disetujui:'Disetujui, belum dibayar', dibayar:'Sudah dibayar', ditolak:'Ditolak', dibatalkan:'Dibatalkan' }
+const STATUS = { menunggu:'Menunggu persetujuan', menunggu_bod:'Menunggu BoD', disetujui:'Disetujui, belum dibayar', dibayar:'Sudah dibayar', ditolak:'Ditolak', dibatalkan:'Dibatalkan' }
 const AKSI = {
   setuju:      { label:'Setujui',               kelas:'btn-primary' },
   bayar:       { label:'Tandai sudah dibayar',  kelas:'btn-primary',   yakin:'Klik lagi jika sudah ditransfer' },
@@ -301,7 +301,7 @@ const AKSI = {
 const MAKS_BYTE = 5 * 1024 * 1024
 const IKON_X = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>'
 
-let profil = null, hak = { setuju:false, bayar:false }
+let profil = null, hak = { setuju:false, bayar:false, bod:false, batas_bod:Infinity }
 let semua = [], peran = 'saya', tabAktif = 'form', dibuka = null, berkas = []
 let idKirim = crypto.randomUUID()   // sama selama kiriman diulang, supaya tak kembar
 
@@ -428,28 +428,33 @@ function isiRekeningTerakhir() {
 
 // ---- Email pemberitahuan ----
 // Isi & penerimanya ditentukan script, bukan halaman ini. Yang gagal terkirim
-// dicoba lagi tiap pemohon membuka halaman ini; script mencegah kiriman ganda.
+// dicoba lagi tiap ada yang membuka halaman ini; script mencegah kiriman ganda.
+// Dikabarkan di tiap tahap: masuk, menunggu BoD, siap transfer, dibayar, ditolak.
 const KUNCI_KABAR = 'hris.reimburse.dikabari'
 async function kabariEmail() {
   if (!EMAIL_API) return
   let sudah = []
   try { sudah = JSON.parse(localStorage.getItem(KUNCI_KABAR)) || [] } catch (e) {}
   const batas = Date.now() - 7 * 86400000
-  const id = semua.filter(r => milikSaya(r) && r.status === 'menunggu' && new Date(r.created_at) > batas && !sudah.includes(r.id)).map(r => r.id).slice(0, 20)
+  const kunci = r => [r.id, r.status, r.dibayar_pada || ''].join(':')
+  const baru = semua.filter(r => r.status !== 'dibatalkan' && new Date(r.updated_at) > batas && !sudah.includes(kunci(r))).slice(0, 20)
+  const id = baru.map(r => r.id)
   if (!id.length) return
   try {
     const { data:{ session } } = await sb.auth.getSession()
     // Tanpa header Content-Type khusus: Apps Script tidak melayani preflight.
     const h = await (await fetch(EMAIL_API, { method:'POST', body: JSON.stringify({ token: session.access_token, id }) })).json()
-    if (h.ok) localStorage.setItem(KUNCI_KABAR, JSON.stringify([...sudah, ...h.terkirim].slice(-50)))
+    if (h.ok) localStorage.setItem(KUNCI_KABAR, JSON.stringify([...sudah, ...baru.filter(r => h.terkirim.includes(r.id)).map(kunci)].slice(-300)))
   } catch (e) { console.warn('Email reimburse belum terkirim:', e) }
 }
 
 // ---- Daftar ----
-const petugas = () => hak.setuju || hak.bayar
+const petugas = () => hak.setuju || hak.bayar || hak.bod
+const wajibBod = r => Number(r.total) >= hak.batas_bod
 const milikSaya = r => r.karyawan_id === profil.id
 // Milik sendiri tidak masuk antrean: harus diputuskan petugas lain.
-const perluProses = r => !milikSaya(r) && ((r.status === 'menunggu' && hak.setuju) || (r.status === 'disetujui' && hak.bayar))
+const perluProses = r => !milikSaya(r) && ((r.status === 'menunggu' && hak.setuju) || (r.status === 'disetujui' && hak.bayar) ||
+  (r.status === 'menunggu_bod' && hak.bod && !r.penolak_bod.includes(profil.id)))
 
 async function muat() {
   el('btnMuat').disabled = true
@@ -507,8 +512,10 @@ el('baris').addEventListener('click', e => { const b = e.target.closest('[data-d
 // ---- Detail & tindakan ----
 function aksiBoleh(r) {
   if (milikSaya(r)) return r.status === 'menunggu' ? ['batal'] : []
-  if (r.status === 'menunggu')  return hak.setuju ? ['setuju', 'tolak'] : []
-  if (r.status === 'disetujui') return [...(hak.bayar ? ['bayar'] : []), ...(petugas() ? ['tolak'] : [])]
+  const veto = hak.bod && !wajibBod(r)   // di bawah batas, BoD hanya bisa menolak
+  if (r.status === 'menunggu')  return hak.setuju ? ['setuju', 'tolak'] : veto ? ['tolak'] : []
+  if (r.status === 'menunggu_bod') return hak.bod ? ['setuju', ...(r.penolak_bod.includes(profil.id) ? [] : ['tolak'])] : hak.setuju ? ['tolak'] : []
+  if (r.status === 'disetujui') return [...(hak.bayar ? ['bayar'] : []), ...(hak.setuju || hak.bayar || veto ? ['tolak'] : [])]
   if (r.status === 'dibayar')   return hak.bayar ? ['batal_bayar'] : []
   return []
 }

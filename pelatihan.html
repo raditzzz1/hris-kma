@@ -777,7 +777,7 @@ async function init() {
 
   const [{ data:k },{ data:karys },{ data:divis }] = await Promise.all([
     sb.from('karyawan').select('*').eq('id',session.user.id).single(),
-    sb.from('karyawan').select('id,nama_lengkap,nik').eq('status','aktif').order('nama_lengkap'),
+    sb.from('karyawan').select('id,nama_lengkap,nik').eq('status','aktif').neq('role','bod').order('nama_lengkap'),
     sb.from('divisi').select('id,nama').order('nama')
   ])
 

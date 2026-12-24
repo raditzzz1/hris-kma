@@ -246,6 +246,7 @@
       transition: background 0.15s, transform 0.1s, border-color 0.15s; border: 1px solid transparent; color: var(--deep);
     }
     .quick-link { position: relative; }
+    .role-bod #statsGrid, .role-bod #cardAbsen, .role-bod #cardRekap, .role-bod #cardActivity { display: none !important; }
     .ql-angka { position:absolute; top:.45rem; right:.45rem; min-width:20px; height:20px; padding:0 6px; border-radius:10px; background:#dc2626; color:#fff; font-size:.7rem; font-weight:700; display:grid; place-items:center; }
     .quick-link:hover { background: var(--pale); border-color: #bcdcff; transform: translateY(-2px); }
     .quick-link .ic { width: 1.5rem; height: 1.5rem; }
@@ -499,7 +500,7 @@
     <div class="content-grid">
 
       <!-- Card Absensi Hari Ini -->
-      <div class="card">
+      <div class="card" id="cardAbsen">
         <div class="card-header">
           <h3><svg class="ic" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg> Absensi Hari Ini</h3>
           <span class="badge badge-gray" id="absenBadge">Belum absen</span>
@@ -644,20 +645,21 @@ function renderQuickLinks (isAdmin) {
     { icon:'banknote', label:'Reimburse',          url:'reimburse.html', id:'qlReimburse' },
   ]
   if (isAdmin) links.push({ icon:'chart', label:'Laporan<br>HR', url:'laporan.html' })
-  document.getElementById('quickLinks').innerHTML = links.map(l =>
+  const tampil = document.body.classList.contains('role-bod') ? links.filter(l => ['reimburse.html', 'karyawan.html'].includes(l.url)) : links
+  document.getElementById('quickLinks').innerHTML = tampil.map(l =>
     `<div class="quick-link"${l.id ? ` id="${l.id}"` : ''} onclick="go('${l.url}')">${ic(l.icon)}<span class="ql-label">${l.label}</span></div>`
   ).join('')
 }
 
 // Angka di tombol Reimburse: pengajuan yang menunggu diputuskan atau dibayar.
-// Manager melihat yang menunggu persetujuan, Finance yang siap ditransfer, HR
-// keduanya. Miliknya sendiri tidak dihitung karena harus diputuskan
+// Manager melihat yang menunggu persetujuan, Finance yang siap ditransfer, BoD
+// yang menunggu BoD, HR dua yang pertama. Miliknya sendiri tidak dihitung karena harus diputuskan
 // petugas lain. Gagal memuat = tanpa angka, dashboard tetap jalan.
 async function tandaiReimburse (karyw) {
-  const status = { hr_admin: ['menunggu', 'disetujui'], manager: ['menunggu'], finance: ['disetujui'] }[karyw.role]
+  const status = { hr_admin: ['menunggu', 'disetujui'], manager: ['menunggu'], finance: ['disetujui'], bod: ['menunggu_bod'] }[karyw.role]
   if (!status) return
   const { count } = await sb.from('reimburse').select('id', { count: 'exact', head: true })
-    .in('status', status).neq('karyawan_id', karyw.id)
+    .in('status', status).neq('karyawan_id', karyw.id).not('penolak_bod', 'cs', `{${karyw.id}}`)
   const tombol = document.getElementById('qlReimburse')
   if (count && tombol) tombol.insertAdjacentHTML('beforeend', `<span class="ql-angka" title="Perlu diproses">${count}</span>`)
 }
@@ -741,7 +743,7 @@ async function renderStatsHRAdmin () {
   // hanya absensi yang dibaca, kartu "Izin / Cuti" selamanya 0 — lihat
   // catatan ambilCutiTanggal di hris-shared.js.
   const [{ data: karAktif }, { data: absensiData }, cutiMap] = await Promise.all([
-    sb.from('karyawan').select('id').eq('status', 'aktif'),
+    sb.from('karyawan').select('id').eq('status', 'aktif').neq('role', 'bod'),
     sb.from('absensi').select('karyawan_id,status').eq('tanggal', today),
     ambilCutiTanggal(sb, today)
   ])
@@ -1101,6 +1103,8 @@ async function init () {
   document.getElementById('welcomeMsg').textContent = `${greetingByHour()}, ${karyw.nama_lengkap.split(' ')[0]}!`
 
   isAdmin = karyw.role === 'hr_admin'
+  // BoD tidak absen, cuti, atau digaji lewat HRIS: kartunya disembunyikan.
+  document.body.classList.toggle('role-bod', karyw.role === 'bod')
   renderQuickLinks(isAdmin)
   tandaiReimburse(karyw)
   if (isAdmin) {
@@ -1146,6 +1150,7 @@ async function init () {
 function tutupFotoNag () { document.getElementById('fotoNag').classList.remove('show') }
 
 async function cekFotoProfil () {
+  if (currentKaryw?.role === 'bod') return
   const punyaFoto = currentKaryw?.foto_url && currentKaryw.foto_url.trim() !== ''
   if (punyaFoto) return
 

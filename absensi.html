@@ -1008,7 +1008,7 @@ async function loadAdminAbsensi () {
       .select('*, karyawan(id,nama_lengkap,nik,jabatan(nama),divisi(nama))')
       .eq('tanggal', tgl)
       .order('waktu_masuk', { ascending: true }),
-    sb.from('karyawan').select('id,nama_lengkap,nik').eq('status','aktif').order('nama_lengkap'),
+    sb.from('karyawan').select('id,nama_lengkap,nik').eq('status','aktif').neq('role','bod').order('nama_lengkap'),
     ambilCutiTanggal(sb, tgl)
   ])
   const absen = absRes.data || []
@@ -1091,7 +1091,7 @@ function renderAdminTable (list) {
 async function openManualAbsen () {
   const sel = document.getElementById('manKaryawan')
   if (!semua_karyawan.length) {
-    const { data } = await sb.from('karyawan').select('id,nama_lengkap,nik').eq('status','aktif').order('nama_lengkap')
+    const { data } = await sb.from('karyawan').select('id,nama_lengkap,nik').eq('status','aktif').neq('role','bod').order('nama_lengkap')
     semua_karyawan = data || []
   }
   sel.innerHTML = semua_karyawan.map(k => `<option value="${k.id}">${escHtml(k.nama_lengkap)} (${escHtml(k.nik||'—')})</option>`).join('')
@@ -1121,7 +1121,7 @@ async function editAbsen (id) {
   if (!ab) return
 
   if (!semua_karyawan.length) {
-    const { data } = await sb.from('karyawan').select('id,nama_lengkap,nik').eq('status','aktif').order('nama_lengkap')
+    const { data } = await sb.from('karyawan').select('id,nama_lengkap,nik').eq('status','aktif').neq('role','bod').order('nama_lengkap')
     semua_karyawan = data || []
   }
 

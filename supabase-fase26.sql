@@ -1,5 +1,5 @@
 -- ============================================================
--- FASE 26 — ROLE "MANAGER" & "FINANCE" + REIMBURSE KARYAWAN
+-- FASE 26 — ROLE "MANAGER", "FINANCE", "BOD" + REIMBURSE KARYAWAN
 -- Jalankan di Supabase: SQL Editor > New Query
 -- ============================================================
 -- ISI
@@ -7,18 +7,24 @@
 --      manager lama (dihapus 2026-07-10); semua policy lamanya sudah tidak ada,
 --      dan fungsi is_manager() yang tersisa tidak dipakai policy mana pun.
 --      Role baru `finance`: mentransfer dan menandai reimburse sudah dibayar.
---      Hak tambahan keduanya hanya di reimburse. Semua policy lain mengecek
+--      Role baru `bod`: menyetujui reimburse mulai Rp2 juta. BUKAN karyawan
+--      operasional, jadi tidak dihitung di absensi, cuti, payroll, laporan.
+--      Hak tambahan ketiganya hanya di reimburse. Semua policy lain mengecek
 --      tepat 'hr_admin', jadi di luar itu mereka tetap karyawan biasa (tak
 --      bisa melihat gaji atau data orang lain).
 --   2. Tabel reimburse + riwayat keputusannya.
 --   3. Penyimpanan bukti yang PRIVAT.
 --
 -- ALUR
---   menunggu -> disetujui -> dibayar
---            -> ditolak (alasan wajib; bisa juga dari 'disetujui')
+--   di bawah Rp2 juta : menunggu -> disetujui -> dibayar
+--   Rp2 juta ke atas  : menunggu -> menunggu_bod -> disetujui -> dibayar
+--            -> ditolak (alasan wajib; bisa kapan saja sebelum dibayar)
 --            -> dibatalkan (oleh pemohon, selama masih menunggu)
 --   dibayar  -> disetujui (batal bayar, alasan wajib)
 --   Manager menyetujui, Finance membayar, HR Admin bisa keduanya (cadangan).
+--   BoD, Rp2 juta ke atas: satu persetujuan cukup; baru ditolak bila SEMUA BoD
+--   aktif menolak. Di bawah itu BoD tak perlu menyetujui, tetapi satu BoD boleh
+--   menolak selama belum dibayar (veto).
 --   Finance hanya bisa menolak yang SUDAH disetujui (mis. rekening salah).
 --
 -- SIAPA YANG BERHAK hanya ditentukan di bagian 2. Kalau nanti jalurnya
@@ -36,7 +42,18 @@
 -- ============================================================
 ALTER TABLE karyawan DROP CONSTRAINT IF EXISTS karyawan_role_check;
 ALTER TABLE karyawan ADD  CONSTRAINT karyawan_role_check
-  CHECK (role IN ('karyawan', 'finance', 'manager', 'hr_admin'));
+  CHECK (role IN ('karyawan', 'finance', 'manager', 'bod', 'hr_admin'));
+
+-- BoD bukan karyawan operasional: jangan ikut dihitung di statistik foto.
+CREATE OR REPLACE FUNCTION public.statistik_foto_profil()
+RETURNS TABLE (total BIGINT, sudah BIGINT)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp AS $$
+  SELECT COUNT(*)::BIGINT,
+         COUNT(*) FILTER (WHERE foto_url IS NOT NULL AND btrim(foto_url) <> '')::BIGINT
+    FROM karyawan
+   WHERE status = 'aktif' AND role IS DISTINCT FROM 'bod';
+$$;
 
 
 -- ============================================================
@@ -60,11 +77,23 @@ SET search_path = public, pg_temp AS $$
        AND role IN ('finance', 'hr_admin'));
 $$;
 
+CREATE OR REPLACE FUNCTION public.bod_reimburse ()
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.karyawan
+     WHERE id = auth.uid() AND status = 'aktif' AND role = 'bod');
+$$;
+
+-- Mulai nominal ini wajib disetujui BoD. Satu-satunya tempat mengubahnya.
+CREATE OR REPLACE FUNCTION public.batas_bod_reimburse ()
+RETURNS BIGINT LANGUAGE sql IMMUTABLE AS $$ SELECT 2000000::BIGINT; $$;
+
 -- Boleh melihat semua pengajuan = punya salah satu hak di atas.
 CREATE OR REPLACE FUNCTION public.petugas_reimburse ()
 RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = public, pg_temp AS $$
-  SELECT public.boleh_setujui_reimburse() OR public.boleh_bayar_reimburse();
+  SELECT public.boleh_setujui_reimburse() OR public.boleh_bayar_reimburse() OR public.bod_reimburse();
 $$;
 
 -- JANGAN cabut EXECUTE petugas_reimburse() dari authenticated: policy di bawah
@@ -82,6 +111,7 @@ CREATE TABLE IF NOT EXISTS reimburse (
   -- karyawannya nanti dihapus atau pindah divisi.
   karyawan_id     UUID REFERENCES karyawan(id) ON DELETE SET NULL,
   nama_pemohon    TEXT NOT NULL,
+  email_pemohon   TEXT,                              -- untuk kabar "sudah dibayar"
   divisi_pemohon  TEXT,
   kategori        TEXT NOT NULL
                   CHECK (kategori IN ('transport', 'operasional', 'kesehatan', 'lainnya')),
@@ -94,7 +124,8 @@ CREATE TABLE IF NOT EXISTS reimburse (
   nama_rekening   TEXT NOT NULL,
   bukti           JSONB NOT NULL,                    -- [{path, nama}]
   status          TEXT NOT NULL DEFAULT 'menunggu'
-                  CHECK (status IN ('menunggu', 'disetujui', 'ditolak', 'dibayar', 'dibatalkan')),
+                  CHECK (status IN ('menunggu', 'menunggu_bod', 'disetujui', 'ditolak', 'dibayar', 'dibatalkan')),
+  penolak_bod     UUID[] NOT NULL DEFAULT '{}',      -- BoD yang sudah menolak
   dibayar_pada    TIMESTAMPTZ,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -190,6 +221,7 @@ DECLARE
   v_hari    DATE := (NOW() AT TIME ZONE 'Asia/Jakarta')::DATE;
   v_awalan  TEXT := 'RMB-' || to_char(NOW() AT TIME ZONE 'Asia/Jakarta', 'YYYY') || '-';
   v_nama    TEXT;
+  v_email   TEXT;
   v_divisi  TEXT;
   v_nomor   TEXT;
   v_id      UUID;
@@ -201,7 +233,7 @@ DECLARE
   v_total   BIGINT := 0;
   v_teks    TEXT;
 BEGIN
-  SELECT k.nama_lengkap, d.nama INTO v_nama, v_divisi
+  SELECT k.nama_lengkap, k.email, d.nama INTO v_nama, v_email, v_divisi
     FROM karyawan k LEFT JOIN divisi d ON d.id = k.divisi_id
    WHERE k.id = v_uid AND k.status = 'aktif';
   IF NOT FOUND THEN
@@ -271,9 +303,9 @@ BEGIN
   SELECT v_awalan || lpad((COALESCE(MAX(substr(nomor, length(v_awalan) + 1)::INT), 0) + 1)::TEXT, 4, '0')
     INTO v_nomor FROM reimburse WHERE nomor LIKE v_awalan || '%';
 
-  INSERT INTO reimburse (nomor, id_kirim, karyawan_id, nama_pemohon, divisi_pemohon, kategori,
+  INSERT INTO reimburse (nomor, id_kirim, karyawan_id, nama_pemohon, email_pemohon, divisi_pemohon, kategori,
                          tanggal, keperluan, rincian, total, bank, no_rekening, nama_rekening, bukti)
-  VALUES (v_nomor, v_id_kirim, v_uid, v_nama, v_divisi, p ->> 'kategori',
+  VALUES (v_nomor, v_id_kirim, v_uid, v_nama, v_email, v_divisi, p ->> 'kategori',
           v_tanggal, btrim(p ->> 'keperluan'), v_rincian, v_total,
           btrim(p ->> 'bank'), p ->> 'no_rekening', btrim(p ->> 'nama_rekening'), v_bukti)
   RETURNING id INTO v_id;
@@ -298,6 +330,9 @@ DECLARE
   v_nama    TEXT;
   v_catatan TEXT := NULLIF(btrim(COALESCE(p_catatan, '')), '');
   v_baru    TEXT;
+  v_bod     BOOLEAN := public.bod_reimburse();
+  v_besar   BOOLEAN;   -- wajib BoD?
+  v_penolak UUID[];
 BEGIN
   SELECT nama_lengkap INTO v_nama FROM karyawan WHERE id = v_uid AND status = 'aktif';
   IF NOT FOUND THEN
@@ -312,6 +347,9 @@ BEGIN
     RAISE EXCEPTION 'Pengajuan tidak ditemukan.' USING ERRCODE = 'insufficient_privilege';
   END IF;
 
+  v_besar   := v_r.total >= public.batas_bod_reimburse();
+  v_penolak := v_r.penolak_bod;
+
   IF p_aksi = 'batal' THEN
     IF v_r.karyawan_id IS DISTINCT FROM v_uid THEN
       RAISE EXCEPTION 'Hanya pemohon yang bisa membatalkan pengajuannya.' USING ERRCODE = 'insufficient_privilege';
@@ -320,9 +358,11 @@ BEGIN
     IF v_r.karyawan_id = v_uid THEN
       RAISE EXCEPTION 'Reimburse milik sendiri harus diputuskan petugas lain.' USING ERRCODE = 'insufficient_privilege';
     END IF;
-    IF NOT ((p_aksi = 'setuju' AND public.boleh_setujui_reimburse())
+    IF NOT ((p_aksi = 'setuju' AND (CASE WHEN v_r.status = 'menunggu_bod' THEN v_bod
+                                         ELSE public.boleh_setujui_reimburse() END))
          OR (p_aksi = 'tolak'  AND (public.boleh_setujui_reimburse()
-              OR (v_r.status = 'disetujui' AND public.boleh_bayar_reimburse())))
+              OR (v_r.status = 'disetujui' AND public.boleh_bayar_reimburse())
+              OR (v_bod AND (v_r.status = 'menunggu_bod' OR NOT v_besar))))
          OR (p_aksi IN ('bayar', 'batal_bayar') AND public.boleh_bayar_reimburse())) THEN
       RAISE EXCEPTION 'Anda tidak berhak melakukan tindakan ini.' USING ERRCODE = 'insufficient_privilege';
     END IF;
@@ -330,8 +370,9 @@ BEGIN
 
   v_baru := CASE
     WHEN p_aksi = 'batal'       AND v_r.status = 'menunggu'                  THEN 'dibatalkan'
-    WHEN p_aksi = 'setuju'      AND v_r.status = 'menunggu'                  THEN 'disetujui'
-    WHEN p_aksi = 'tolak'       AND v_r.status IN ('menunggu', 'disetujui')  THEN 'ditolak'
+    WHEN p_aksi = 'setuju'      AND v_r.status = 'menunggu'                  THEN CASE WHEN v_besar THEN 'menunggu_bod' ELSE 'disetujui' END
+    WHEN p_aksi = 'setuju'      AND v_r.status = 'menunggu_bod'              THEN 'disetujui'
+    WHEN p_aksi = 'tolak'       AND v_r.status IN ('menunggu', 'menunggu_bod', 'disetujui') THEN 'ditolak'
     WHEN p_aksi = 'bayar'       AND v_r.status = 'disetujui'                 THEN 'dibayar'
     WHEN p_aksi = 'batal_bayar' AND v_r.status = 'dibayar'                   THEN 'disetujui'
   END;
@@ -343,12 +384,30 @@ BEGIN
   END IF;
   IF length(v_catatan) > 500 THEN RAISE EXCEPTION 'Catatan maksimal 500 karakter.'; END IF;
 
+  -- Suara menolak BoD: baru menjadi 'ditolak' bila tak ada lagi BoD aktif lain
+  -- yang belum menolak. BoD yang sudah menolak masih boleh berubah menyetujui.
+  IF v_bod AND p_aksi = 'tolak' AND v_r.status = 'menunggu_bod' THEN
+    IF v_uid = ANY (v_penolak) THEN
+      RAISE EXCEPTION 'Anda sudah menolak. Masih menunggu keputusan BoD lainnya.';
+    END IF;
+    v_penolak := v_penolak || v_uid;
+    IF EXISTS (SELECT 1 FROM karyawan
+                WHERE role = 'bod' AND status = 'aktif'
+                  AND id <> ALL (v_penolak) AND id IS DISTINCT FROM v_r.karyawan_id) THEN
+      v_baru := 'menunggu_bod';
+    END IF;
+  END IF;
+
   UPDATE reimburse
-     SET status = v_baru, dibayar_pada = CASE WHEN v_baru = 'dibayar' THEN NOW() END
+     SET status = v_baru, penolak_bod = v_penolak, dibayar_pada = CASE WHEN v_baru = 'dibayar' THEN NOW() END
    WHERE id = p_id;
   INSERT INTO reimburse_riwayat (reimburse_id, aktor_id, aktor_nama, aksi, catatan)
   VALUES (p_id, v_uid, v_nama,
-          CASE p_aksi WHEN 'batal_bayar' THEN 'pembayaran dibatalkan' ELSE v_baru END, v_catatan);
+          CASE WHEN p_aksi = 'batal_bayar'       THEN 'pembayaran dibatalkan'
+               WHEN v_bod AND p_aksi = 'setuju'  THEN 'disetujui BoD'
+               WHEN v_bod AND p_aksi = 'tolak'   THEN 'ditolak BoD'
+               WHEN p_aksi = 'setuju'            THEN 'disetujui'
+               ELSE v_baru END, v_catatan);
   RETURN v_baru;
 END;
 $$;
@@ -358,7 +417,9 @@ CREATE OR REPLACE FUNCTION public.hak_reimburse ()
 RETURNS JSONB LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = public, pg_temp AS $$
   SELECT jsonb_build_object('setuju', public.boleh_setujui_reimburse(),
-                            'bayar',  public.boleh_bayar_reimburse());
+                            'bayar',  public.boleh_bayar_reimburse(),
+                            'bod',    public.bod_reimburse(),
+                            'batas_bod', public.batas_bod_reimburse());
 $$;
 
 
@@ -370,6 +431,7 @@ DECLARE f TEXT;
 BEGIN
   FOREACH f IN ARRAY ARRAY[
     'boleh_setujui_reimburse()', 'boleh_bayar_reimburse()', 'petugas_reimburse()', 'hak_reimburse()',
+    'bod_reimburse()', 'batas_bod_reimburse()',
     'bukti_reimburse_terpakai(text)', 'ajukan_reimburse(jsonb)', 'putuskan_reimburse(uuid,text,text)'
   ] LOOP
     EXECUTE 'REVOKE EXECUTE ON FUNCTION public.' || f || ' FROM PUBLIC, anon';
@@ -381,7 +443,7 @@ GRANT SELECT ON reimburse, reimburse_riwayat TO authenticated;
 
 
 -- ============================================================
--- 8. PERIKSA: harus muncul 7 baris, semuanya anon=false & login=true
+-- 8. PERIKSA: harus muncul 9 baris, semuanya anon=false & login=true
 -- ============================================================
 SELECT p.proname,
        has_function_privilege('anon',          p.oid, 'EXECUTE') AS anon,

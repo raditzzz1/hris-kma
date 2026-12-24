@@ -421,7 +421,7 @@ async function loadAbsensi () {
   const { data: karyawan, error: e1 } = await sb
     .from('karyawan')
     .select('id, nama_lengkap, nik, divisi(nama)')
-    .eq('status', 'aktif')
+    .eq('status', 'aktif').neq('role', 'bod')
     .order('nama_lengkap')
 
   // Absensi pada periode

@@ -1,26 +1,34 @@
-// reimburse-email.gs — email pemberitahuan saat ada pengajuan reimburse baru
+// reimburse-email.gs — email pemberitahuan reimburse di tiap tahap
 //
-// Dipanggil halaman reimburse.html sesudah pengajuan tersimpan. Halaman hanya
-// mengirim token login dan ID pengajuan; ISI email selalu dibaca script ini
-// dari database memakai token itu, jadi tidak bisa dikarang dari browser.
+// Dipanggil halaman reimburse.html sesudah pengajuan atau keputusan tersimpan.
+// Halaman hanya mengirim token login dan ID pengajuan; tahap, isi, dan penerima
+// ditentukan script ini dari database, jadi tidak bisa dikarang dari browser.
+//
+// TAHAP            PENERIMA
+//   masuk          Manager, BoD, HR, Finance, Pembukuan
+//   menunggu BoD   BoD
+//   siap transfer  Finance
+//   dibayar        pemohon, Pembukuan
+//   ditolak        pemohon
 //
 // Berkas ini ikut tayang bersama HRIS, jadi JANGAN menaruh alamat email di
 // sini. Alamat disimpan di Project Settings > Script Properties:
-//   EMAIL_MANAGER, EMAIL_BOD, EMAIL_HR, EMAIL_FINANCE   (pisahkan dengan koma)
+//   EMAIL_MANAGER, EMAIL_BOD, EMAIL_HR, EMAIL_FINANCE (yang mentransfer),
+//   EMAIL_PEMBUKUAN (yang mencatat)          pisahkan dengan koma
 //   URL_HRIS   alamat HRIS, untuk tombol di email
 //   MODE_UJI   "tidak" = kirim sungguhan. Selain itu (termasuk kosong) semua
 //              email masuk ke pemilik script saja.
 //
 // Nomor rekening dan bukti SENGAJA tidak ikut di email: keduanya hanya bisa
-// dilihat di HRIS oleh pemohon, Manager, Finance, dan HR.
+// dilihat di HRIS oleh pemohon, Manager, BoD, Finance, dan HR.
 
 const SUPABASE_URL = 'https://lguhgtzqcacqjkckcbth.supabase.co';
 // Kunci "anon" memang untuk publik (sama dengan yang ada di halaman HRIS).
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxndWhndHpxY2FjcWprY2tjYnRoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIzNTIxNTIsImV4cCI6MjA5NzkyODE1Mn0.hJI-gtGnZvKdIeApSrszdXR9zJI70con4jUVfbuNDHk';
 
-const PERAN = ['EMAIL_MANAGER', 'EMAIL_BOD', 'EMAIL_HR', 'EMAIL_FINANCE'];
+const PERAN = ['EMAIL_MANAGER', 'EMAIL_BOD', 'EMAIL_HR', 'EMAIL_FINANCE', 'EMAIL_PEMBUKUAN'];
 const KATEGORI = { transport: 'Transport dan perjalanan', operasional: 'Operasional kantor', kesehatan: 'Kesehatan', lainnya: 'Lain-lain' };
-const HARI_BERLAKU = 7;   // pengajuan yang lebih lama tidak dikabarkan lagi
+const HARI_BERLAKU = 7;   // perubahan yang lebih lama tidak dikabarkan lagi
 const POLA_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 function doGet() {
@@ -48,9 +56,11 @@ function kabari_(token, id) {
   const user = ambil_('/auth/v1/user', token);
   if (!user || !user.id) throw new Error('Login tidak berlaku');
   const batas = new Date(Date.now() - HARI_BERLAKU * 86400000).toISOString();
-  // Hanya pengajuan milik pemanggil sendiri, yang masih menunggu.
-  const baris = ambil_('/rest/v1/reimburse?select=id,nomor,nama_pemohon,divisi_pemohon,kategori,tanggal,keperluan,rincian,total' +
-    '&karyawan_id=eq.' + user.id + '&status=eq.menunggu&created_at=gte.' + batas + '&id=in.(' + daftar.join(',') + ')', token) || [];
+  // Token pemanggil dipakai, jadi yang terbaca hanya yang memang boleh ia lihat (RLS).
+  const baris = ambil_('/rest/v1/reimburse?select=id,nomor,status,dibayar_pada,nama_pemohon,email_pemohon,divisi_pemohon,kategori,tanggal,keperluan,rincian,total' +
+    '&status=neq.dibatalkan&updated_at=gte.' + batas + '&id=in.(' + daftar.join(',') + ')', token) || [];
+  if (!baris.length) return [];
+  const batasBod = Number(ambil_('/rest/v1/rpc/hak_reimburse', token).batas_bod);
 
   const props = PropertiesService.getScriptProperties();
   const lock = LockService.getScriptLock();
@@ -59,14 +69,14 @@ function kabari_(token, id) {
     const atur = props.getProperties();
     bersihkan_(props, atur);
     return baris.filter(function (r) {
-      const kunci = 'KIRIM_' + r.id;
+      const kunci = 'KIRIM_' + r.id + '_' + r.status + (r.dibayar_pada ? '_' + Date.parse(r.dibayar_pada) : '');
       if (atur[kunci]) return true;            // sudah pernah: jangan kirim dua kali
       try {
-        kirim_(r, atur);
+        kirim_(r, atur, r.total >= batasBod);
         props.setProperty(kunci, String(Date.now()));
         return true;
       } catch (err) {
-        console.error(r.nomor + ': ' + err.message);   // dicoba lagi saat pemohon membuka halamannya
+        console.error(r.nomor + ': ' + err.message);   // dicoba lagi saat halaman reimburse dibuka
         return false;
       }
     }).map(function (r) { return r.id; });
@@ -90,10 +100,22 @@ function bersihkan_(props, atur) {
   });
 }
 
-function penerima_(atur) {
+// Isi & penerima menurut tahap. `wajibBod`: nominalnya mencapai batas BoD.
+function tahap_(r, wajibBod) {
+  return {
+    menunggu: { ke: PERAN, judul: 'Reimburse baru', pesan: 'Ada pengajuan reimburse baru yang menunggu keputusan Manager atau HR.' +
+      (wajibBod ? ' Setelah itu perlu persetujuan BoD.' : ' Persetujuan BoD tidak diperlukan, tetapi BoD bisa menolaknya sebelum dibayar.') },
+    menunggu_bod: { ke: ['EMAIL_BOD'], judul: 'Perlu persetujuan BoD', pesan: 'Reimburse ini sudah disetujui Manager atau HR dan menunggu persetujuan BoD. Satu persetujuan BoD sudah cukup.' },
+    disetujui: { ke: ['EMAIL_FINANCE'], judul: 'Siap ditransfer', pesan: 'Reimburse ini sudah disetujui. Silakan transfer, lalu tandai sudah dibayar di HRIS.' },
+    dibayar: { ke: ['EMAIL_PEMBUKUAN'], pemohon: true, judul: 'Sudah dibayar', pesan: 'Reimburse ini sudah dibayar.' },
+    ditolak: { ke: [], pemohon: true, judul: 'Ditolak', pesan: 'Reimburse ini ditolak. Alasannya bisa dibaca di HRIS.' }
+  }[r.status];
+}
+
+function penerima_(atur, peran, tambahan) {
   const hasil = [];
-  PERAN.forEach(function (p) {
-    String(atur[p] || '').split(',').forEach(function (x) {
+  peran.map(function (p) { return atur[p]; }).concat(tambahan || '').forEach(function (isi) {
+    String(isi || '').split(',').forEach(function (x) {
       const s = x.trim().toLowerCase();
       if (/^[^\s@,;<>"']+@[^\s@,;<>"']+\.[^\s@,;<>"']{2,}$/.test(s) && hasil.indexOf(s) < 0) hasil.push(s);
     });
@@ -101,9 +123,11 @@ function penerima_(atur) {
   return hasil;
 }
 
-function kirim_(r, atur) {
-  const tujuan = penerima_(atur);
-  if (!tujuan.length) throw new Error('Belum ada alamat penerima di Script Properties');
+function kirim_(r, atur, wajibBod) {
+  const t = tahap_(r, wajibBod);
+  if (!t) throw new Error('Status tidak dikenal: ' + r.status);
+  const tujuan = penerima_(atur, t.ke, t.pemohon ? r.email_pemohon : '');
+  if (!tujuan.length) throw new Error('Belum ada alamat penerima untuk tahap ini');
   const uji = atur.MODE_UJI !== 'tidak';
   const ke = uji ? [Session.getEffectiveUser().getEmail()] : tujuan;
   if (MailApp.getRemainingDailyQuota() < ke.length) throw new Error('Kuota email harian habis');
@@ -118,14 +142,14 @@ function kirim_(r, atur) {
     ['Total', rupiah_(r.total)]
   ];
   const url = /^https:\/\//.test(atur.URL_HRIS || '') ? atur.URL_HRIS.replace(/\/+$/, '') + '/reimburse.html' : '';
-  const pembuka = 'Ada pengajuan reimburse baru yang menunggu keputusan Manager atau HR.';
-  const catatan = 'Bukti dan nomor rekening bisa dilihat Manager, Finance, dan HR di HRIS. Finance mentransfer setelah pengajuan disetujui.';
+  const pembuka = t.pesan;
+  const catatan = 'Bukti dan nomor rekening hanya bisa dilihat di HRIS. Email ini hanya pemberitahuan.';
   const ujian = uji ? 'Mode uji. Aslinya untuk: ' + tujuan.join(', ') : '';
 
   MailApp.sendEmail({
     to: ke.join(','),
     name: 'HRIS KMA',
-    subject: ((uji ? '[UJI] ' : '') + '[' + r.nomor + '] Reimburse baru: ' + r.nama_pemohon + ', ' + rupiah_(r.total)).replace(/\s+/g, ' ').slice(0, 200),
+    subject: ((uji ? '[UJI] ' : '') + '[' + r.nomor + '] ' + t.judul + ': ' + r.nama_pemohon + ', ' + rupiah_(r.total)).replace(/\s+/g, ' ').slice(0, 200),
     body: (ujian ? ujian + '\n\n' : '') + pembuka + '\n\n' +
       baris.map(function (b) { return b[0] + ': ' + b[1]; }).join('\n') + '\n\n' + (url ? 'Buka di HRIS: ' + url + '\n\n' : '') + catatan,
     htmlBody: '<div style="font:15px/1.6 Arial,sans-serif;color:#0f172a;max-width:560px">' +
@@ -151,6 +175,6 @@ function periksaSetelan() {
   const atur = PropertiesService.getScriptProperties().getProperties();
   PERAN.concat('URL_HRIS').forEach(function (k) { console.log(k + ': ' + (atur[k] || '(KOSONG)')); });
   console.log('Mode: ' + (atur.MODE_UJI === 'tidak' ? 'SUNGGUHAN' : 'uji, email hanya ke ' + Session.getEffectiveUser().getEmail()));
-  console.log('Sisa kuota email hari ini: ' + MailApp.getRemainingDailyQuota() + ', penerima per pengajuan: ' + penerima_(atur).length);
+  console.log('Sisa kuota email hari ini: ' + MailApp.getRemainingDailyQuota() + ', penerima email pengajuan masuk: ' + penerima_(atur, PERAN).length);
   UrlFetchApp.fetch(SUPABASE_URL + '/auth/v1/health', { headers: { apikey: SUPABASE_ANON_KEY }, muteHttpExceptions: true });
 }

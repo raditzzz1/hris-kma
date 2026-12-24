@@ -617,7 +617,7 @@ async function openBupot () {
 
   const { data: kar } = await sb.from('karyawan')
     .select('id, nama_lengkap, nik, nik_ktp, npwp, alamat, status_ptkp, jabatan(nama)')
-    .order('nama_lengkap')
+    .neq('role', 'bod').order('nama_lengkap')
   document.getElementById('bupotKaryawan').innerHTML =
     (kar || []).map(k => `<option value="${k.id}">${escHtml(k.nama_lengkap)} (${escHtml(k.nik || '-')})</option>`).join('')
   window.__bupotKar = kar || []
@@ -958,7 +958,7 @@ async function buatPeriode() {
 
   // Generate slip: karyawan aktif yang punya gaji bulanan ATAU tipe gaji per-jam
   const { data: karyawans } = await sb.from('karyawan')
-    .select('*').eq('status','aktif').or('gaji_pokok.neq.0,tipe_gaji.eq.per_jam')
+    .select('*').eq('status','aktif').neq('role','bod').or('gaji_pokok.neq.0,tipe_gaji.eq.per_jam')
   if (!karyawans?.length) {
     toast('Periode dibuat. Tidak ada karyawan aktif dengan gaji.','error')
     cm('modalPeriode'); renderHR(); return
@@ -1465,7 +1465,7 @@ async function init() {
 
   const [{ data:k },{ data:karys },{ data:komps }] = await Promise.all([
     sb.from('karyawan').select('*').eq('id',session.user.id).single(),
-    sb.from('karyawan').select('id,nama_lengkap,nik,gaji_pokok,status_ptkp,jabatan_id,divisi_id').eq('status','aktif').order('nama_lengkap'),
+    sb.from('karyawan').select('id,nama_lengkap,nik,gaji_pokok,status_ptkp,jabatan_id,divisi_id').eq('status','aktif').neq('role','bod').order('nama_lengkap'),
     sb.from('komponen_gaji').select('*').eq('aktif',true).order('tipe').order('nama')
   ])
 
