@@ -136,6 +136,12 @@
     .rinci { display:grid; grid-template-columns:130px 1fr; gap:.55rem 1rem; font-size:.875rem; }
     .rinci dt { color:var(--muted); font-weight:600; }
     .rinci dd { white-space:pre-wrap; overflow-wrap:anywhere; }
+    .ref-gambar { display:grid; grid-template-columns:repeat(auto-fill,minmax(110px,1fr)); gap:.6rem; list-style:none; margin-top:.6rem; }
+    .ref-gambar:empty { display:none; }
+    .ref-gambar img { display:block; width:100%; height:90px; object-fit:cover; border:1px solid var(--border); border-radius:9px; background:#f1f5f9; }
+    .ref-gambar li .btn-sm { width:100%; margin-top:.3rem; }
+    .ref-gambar a:focus-visible { outline:2px solid var(--bright); outline-offset:2px; border-radius:9px; }
+    dd .ref-gambar { margin-top:0; white-space:normal; }
     a.btn-sm { display:inline-block; text-decoration:none; color:var(--primary); }
     [hidden] { display:none !important; }
     @media (min-width:769px) { #panelDaftar th, #panelDaftar td { padding-left:.6rem; padding-right:.6rem; } }
@@ -239,7 +245,12 @@
         <div class="fg"><label for="deskripsi">Deskripsi *</label><textarea class="inp inp-full" id="deskripsi" name="deskripsi" rows="4" maxlength="2000" placeholder="Kebutuhan, produk, dan tujuan konten" required></textarea></div>
         <div class="fg"><label for="headline">Headline</label><input class="inp inp-full" id="headline" name="headline" maxlength="2000" placeholder="Teks utama yang tampil di desain atau video"></div>
         <div class="fg"><label for="textPromo">Text promo</label><textarea class="inp inp-full" id="textPromo" name="textPromo" maxlength="2000" placeholder="Contoh: Diskon 50%, gratis ongkir, periode promo"></textarea></div>
-        <div class="fg"><label for="referensi">Referensi</label><textarea class="inp inp-full" id="referensi" name="referensi" maxlength="2000" placeholder="Link contoh atau file acuan"></textarea></div>
+        <div class="fg"><label for="referensi">Referensi</label><textarea class="inp inp-full" id="referensi" name="referensi" maxlength="1000" placeholder="Link contoh atau file acuan"></textarea></div>
+        <div class="fg"><label for="gambarRef">Gambar referensi (maksimal 5)</label>
+          <input class="inp inp-full" id="gambarRef" type="file" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="ketGambarRef">
+          <p class="ket" id="ketGambarRef">JPG, PNG, atau WebP. Siapa pun yang punya link gambarnya bisa membukanya, jadi jangan unggah data pribadi.</p>
+          <ul class="ref-gambar" id="daftarGambarRef"></ul>
+          <div class="pesan galat" id="pesanGambarRef" role="alert"></div></div>
 
         <h2 class="bagian">Hasil yang diminta</h2>
         <div class="fg"><label for="format">Format *</label><select class="inp inp-full" id="format" name="format" required>
@@ -404,6 +415,54 @@ function gantiFormat() {
     '<label><input type="checkbox" value="Ukuran lain"><span>Ukuran lain<small>Tulis di detail output</small></span></label>'
 }
 
+// ---- Gambar referensi ----
+// Diunggah ke bucket publik saat tiket dikirim; link-nya ikut di kolom Reference,
+// jadi PIC bisa membukanya dari sheet dan email. Lihat supabase-fase28.sql.
+const BUCKET_REF = 'referensi-konten', MAKS_GAMBAR = 5
+const ALAMAT_REF = `${SUPABASE_URL}/storage/v1/object/public/${BUCKET_REF}/`
+const gambarRef = []   // { berkas, nama, lihat, url }
+
+// Selalu disimpan ulang sebagai JPG: ukurannya kecil, dan data lokasi di foto ikut terbuang.
+async function kecilkan(f) {
+  const g = await createImageBitmap(f), s = Math.min(1, 2000 / Math.max(g.width, g.height))
+  const c = document.createElement('canvas')
+  c.width = Math.max(1, Math.round(g.width * s)); c.height = Math.max(1, Math.round(g.height * s))
+  const x = c.getContext('2d')
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height)
+  x.drawImage(g, 0, 0, c.width, c.height)
+  g.close()
+  const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .87))
+  if (!b) throw new Error('Gambar tidak terbaca')
+  return b
+}
+function gambarkanRef() {
+  el('daftarGambarRef').innerHTML = gambarRef.map((b, i) => `<li><img src="${b.lihat}" alt="${escHtml(b.nama)}">` +
+    `<button type="button" class="btn-sm del" data-buang="${i}" aria-label="Hapus ${escHtml(b.nama)}">Hapus</button></li>`).join('')
+}
+function kosongkanRef() {
+  gambarRef.forEach(b => URL.revokeObjectURL(b.lihat))
+  gambarRef.length = 0; el('pesanGambarRef').textContent = ''; gambarkanRef()
+}
+async function unggahRef() {
+  for (const b of gambarRef) {
+    if (b.url) continue   // sudah terunggah di percobaan sebelumnya
+    const path = `${profil.id}/${crypto.randomUUID()}.jpg`
+    const { error } = await sb.storage.from(BUCKET_REF).upload(path, b.berkas, { contentType: 'image/jpeg' })
+    if (error) throw new Error(`Gambar ${b.nama} gagal diunggah. Periksa internet Anda, lalu coba lagi.`)
+    b.url = ALAMAT_REF + path
+  }
+  return gambarRef.map(b => b.url)
+}
+// Hanya link dari penyimpanan kita yang ditampilkan sebagai gambar.
+function tampilReferensi(teks) {
+  const url = [], sisa = String(teks || '').split('\n').filter(b => {
+    if (!b.startsWith(ALAMAT_REF) || !/^[\w./-]+$/.test(b.slice(ALAMAT_REF.length))) return true
+    url.push(b); return false
+  }).join('\n').trim()
+  return { teks: escHtml(sisa), gambar: url.length ? '<ul class="ref-gambar">' + url.map((u, i) =>
+    `<li><a href="${escHtml(u)}" target="_blank" rel="noopener"><img src="${escHtml(u)}" alt="Gambar referensi ${i + 1}" loading="lazy"></a></li>`).join('') + '</ul>' : '' }
+}
+
 // ---- Kirim tiket ----
 function ambilIsian() {
   const d = Object.fromEntries(new FormData(el('formTiket')))
@@ -443,7 +502,9 @@ el('formTiket').addEventListener('submit', async function (e) {
   if (salah) { pesanForm(salah[1], 'galat'); salah[0].focus(); return }
   const tombol = el('btnKirim')
   tombol.disabled = true; tombol.textContent = 'Mengirim…'; pesanForm('', '')
+  el('gambarRef').disabled = true; el('daftarGambarRef').inert = true
   try {
+    d.referensi = [d.referensi, ...await unggahRef()].filter(Boolean).join('\n')
     const h = await api('kirim', { ...d, kunci: kunciKirim })
     kunciKirim = crypto.randomUUID()
     kosongkanForm()
@@ -455,13 +516,14 @@ el('formTiket').addEventListener('submit', async function (e) {
     pesanForm(err.message + ' Isian Anda masih tersimpan di form ini.', 'galat')
   }
   tombol.disabled = false; tombol.textContent = 'Kirim request'
+  el('gambarRef').disabled = false; el('daftarGambarRef').inert = false
 })
 function kosongkanForm() {
   el('formTiket').reset()
   el('nama').value = profil.nama_lengkap || ''
   const div = profil.divisi?.nama
   el('divisi').value = div && [...el('divisi').options].some(o => o.value === div) ? div : ''
-  gantiFormat(); gantiPic()
+  gantiFormat(); gantiPic(); kosongkanRef()
 }
 
 // ---- Daftar tiket ----
@@ -512,11 +574,14 @@ function bukaDetail(id) {
   const t = tiketDibuka = tiket.find(x => x.id === id)
   if (!t) return
   el('detailJudul').textContent = t.id + ' · ' + t.judul
+  const ref = tampilReferensi(t.referensi)
   const isi = [['Status', lencana(t.status)], ['Hasil', tombolHasil(t)],
     ...[['Pemohon', t.nama + ' (' + t.divisi + ')'], ['PIC', t.pic || 'Belum ada'], ['Prioritas', t.prioritas],
       ['Deadline', tglTampil(t.deadline)], ['Timeline', t.timeline], ['Deskripsi', t.deskripsi], ['Headline', t.headline],
       ['Text promo', t.textPromo], ['Format', t.format], ['Ukuran', String(t.ukuran).split('; ').join('\n')], ['Detail output', t.output],
-      ['Referensi', t.referensi], ['Catatan revisi', t.revisi], ['Dibuat', t.dibuat]].filter(x => x[1]).map(x => [x[0], escHtml(x[1])])]
+      ['Catatan revisi', t.revisi], ['Dibuat', t.dibuat]].filter(x => x[1]).map(x => [x[0], escHtml(x[1])])]
+  const letak = isi.findIndex(x => x[0] === 'Detail output') + 1 || isi.length
+  isi.splice(letak, 0, ...[['Referensi', ref.teks], ['Gambar referensi', ref.gambar]].filter(x => x[1]))
   el('detailIsi').innerHTML = isi.map(x => `<dt>${x[0]}</dt><dd>${x[1]}</dd>`).join('')
   el('blokRevisi').hidden = !(t.milikSaya && t.status === 'Selesai' && t.hasil)
   el('catatanRevisi').value = ''; el('pesanRevisi').textContent = ''
@@ -547,6 +612,30 @@ document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', (
 el('picPilih').addEventListener('change', gantiPic)
 el('emailPemohon').addEventListener('input', aturKunci)
 el('format').addEventListener('change', gantiFormat)
+el('gambarRef').addEventListener('change', async function () {
+  const pilih = [...this.files], pesan = []
+  this.value = ''; el('pesanGambarRef').textContent = ''; this.disabled = true; el('btnKirim').disabled = true
+  const ket = el('ketGambarRef').textContent
+  el('ketGambarRef').textContent = 'Menyiapkan gambar…'
+  for (const f of pilih) {
+    if (gambarRef.length >= MAKS_GAMBAR) { pesan.push(`Maksimal ${MAKS_GAMBAR} gambar. Sisanya tidak ditambahkan.`); break }
+    try {
+      if (!['image/jpeg','image/png','image/webp'].includes(f.type)) throw new Error()
+      const berkas = await kecilkan(f)
+      gambarRef.push({ berkas, nama: f.name, lihat: URL.createObjectURL(berkas), url: '' })
+    } catch (e) { pesan.push(`${f.name} tidak bisa dipakai. Pilih gambar JPG, PNG, atau WebP.`) }
+  }
+  el('pesanGambarRef').textContent = pesan.join(' ')
+  el('ketGambarRef').textContent = ket
+  this.disabled = false; el('btnKirim').disabled = false
+  gambarkanRef()
+})
+el('daftarGambarRef').addEventListener('click', e => {
+  const b = e.target.closest('[data-buang]')
+  if (!b) return
+  URL.revokeObjectURL(gambarRef.splice(Number(b.dataset.buang), 1)[0].lihat)
+  el('pesanGambarRef').textContent = ''; gambarkanRef(); el('gambarRef').focus()
+})
 el('cari').addEventListener('input', gambarDaftar)
 el('hanyaSaya').addEventListener('change', gambarDaftar)
 el('btnMuat').addEventListener('click', muat)
