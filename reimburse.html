@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#004499">
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="icon" type="image/png" href="icon-192.png">
-  <title>Reimburse — HRIS PT KMA</title>
+  <title>Request Payment — HRIS PT KMA</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="auth-guard.js"></script>
   <script src="hris-shared.js"></script>
@@ -126,7 +126,13 @@
     .total b { font-size:1.2rem; font-variant-numeric:tabular-nums; }
     .berkas { list-style:none; margin-top:.6rem; }
     .berkas li { display:flex; justify-content:space-between; align-items:center; gap:.75rem; padding:.45rem .75rem; border:1px solid var(--border); border-radius:9px; margin-bottom:.4rem; font-size:.82rem; }
-    .berkas span { overflow-wrap:anywhere; }
+    .berkas span { overflow-wrap:anywhere; flex:1 1 160px; }
+    .berkas li { flex-wrap:wrap; }
+    .rek-kotak { border:1px solid var(--border); border-radius:9px; padding:.9rem 1rem .1rem; margin-bottom:.6rem; }
+    .rek-atas { display:flex; justify-content:space-between; align-items:center; margin-bottom:.6rem; font-size:.82rem; font-weight:700; }
+    #sisaKotak.salah { background:#fef2f2; color:#991b1b; }
+    #sisaKotak.pas   { background:#f0fdf4; color:#166534; }
+    .rinci .rek-baris + .rek-baris { margin-top:.6rem; }
     .pesan { border-radius:9px; padding:.75rem 1rem; font-size:.85rem; line-height:1.6; margin-top:1rem; }
     .pesan:empty { display:none; }
     .pesan.ok    { background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; }
@@ -205,7 +211,7 @@
 <div class="main-wrap">
   <header class="top-bar">
     <button class="menu-btn" onclick="toggleSidebar()" title="Menu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M3 6h18M3 18h18"/></svg></button>
-    <div><h1><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg> Reimburse</h1><div class="bc">Ajukan penggantian uang pribadi yang dipakai untuk pekerjaan</div></div>
+    <div><h1><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg> Request Payment</h1><div class="bc">Ajukan pembayaran atau penggantian uang ke Finance</div></div>
     <div id="topActions"></div>
   </header>
   <main class="main">
@@ -214,30 +220,30 @@
 
     <section class="card" id="panelForm">
       <form class="card-body" id="formR" novalidate>
-        <h2 class="bagian">Pengeluaran</h2>
+        <h2 class="bagian">Pengajuan</h2>
         <div class="inp-row">
           <div class="fg"><label for="kategori">Kategori *</label><select class="inp inp-full" id="kategori"></select></div>
-          <div class="fg"><label for="tanggal">Tanggal pengeluaran *</label><input class="inp inp-full" id="tanggal" type="date"></div>
+          <div class="fg"><label for="tanggal">Tanggal transaksi atau invoice *</label><input class="inp inp-full" id="tanggal" type="date"></div>
         </div>
-        <div class="fg"><label for="keperluan">Keperluan *</label><textarea class="inp inp-full" id="keperluan" maxlength="1000" placeholder="Untuk apa uangnya dipakai"></textarea></div>
+        <div class="fg"><label for="keperluan">Keperluan *</label><textarea class="inp inp-full" id="keperluan" maxlength="1000" placeholder="Untuk apa pembayarannya"></textarea></div>
 
         <h2 class="bagian">Rincian biaya</h2>
         <div id="rincian"></div>
         <button class="btn-secondary" type="button" id="btnTambah">Tambah rincian</button>
-        <div class="total"><span>Total reimburse</span><b id="total">Rp 0</b></div>
+        <div class="total"><span>Total pengajuan</span><b id="total">Rp 0</b></div>
 
         <h2 class="bagian">Bukti</h2>
-        <div class="fg"><label for="berkas">Foto struk atau nota *</label>
+        <div class="fg"><label for="berkas">Lampirkan bukti *</label>
           <input class="inp inp-full" id="berkas" type="file" accept="image/jpeg,image/png,application/pdf" multiple>
-          <p class="ket">JPG, PNG, atau PDF. Boleh lebih dari satu, maksimal 10 berkas dan 5 MB per berkas.</p>
+          <p class="ket">JPG, PNG, atau PDF. Boleh lebih dari satu, maksimal 10 berkas dan 5 MB per berkas. Pilih jenis bukti untuk tiap berkas.</p>
           <ul class="berkas" id="daftarBerkas"></ul></div>
 
-        <h2 class="bagian">Rekening Anda</h2>
-        <div class="inp-row">
-          <div class="fg"><label for="bank">Bank atau e-wallet *</label><input class="inp inp-full" id="bank" maxlength="60" placeholder="Contoh: BCA"></div>
-          <div class="fg"><label for="noRek">Nomor rekening *</label><input class="inp inp-full" id="noRek" inputmode="numeric" maxlength="30" autocomplete="off"></div>
-        </div>
-        <div class="fg"><label for="namaRek">Nama pemilik rekening *</label><input class="inp inp-full" id="namaRek" maxlength="100"></div>
+        <h2 class="bagian">Transfer ke</h2>
+        <div id="rekening"></div>
+        <button class="btn-secondary" type="button" id="btnTambahRek">Tambah rekening</button>
+        <div class="total" id="sisaKotak" hidden><span id="sisaLabel" role="status"></span><b id="sisa"></b></div>
+        <div class="fg" style="margin-top:1rem"><label for="email">Email pemohon *</label><input class="inp inp-full" id="email" type="email" maxlength="150" autocomplete="email" placeholder="nama@gmail.com">
+          <p class="ket">Kabar sudah dibayar atau ditolak dikirim ke email ini.</p></div>
 
         <button class="btn-primary" id="btnKirim" type="submit">Kirim pengajuan</button>
         <div class="pesan" id="pesanForm" role="status"></div>
@@ -268,6 +274,10 @@
       <div id="blokAksi" hidden>
         <h4 class="bagian">Tindakan</h4>
         <div class="fg" id="blokCatatan"><label for="catatan" id="labelCatatan"></label><textarea class="inp inp-full" id="catatan" maxlength="500"></textarea></div>
+        <div class="fg" id="blokTransfer"><label for="berkasBayar">Bukti transfer (wajib sebelum ditandai sudah dibayar)</label>
+          <input class="inp inp-full" id="berkasBayar" type="file" accept="image/jpeg,image/png,application/pdf" multiple>
+          <p class="ket">Screenshot atau PDF. Boleh lebih dari satu, maksimal 5 MB per berkas. Pemohon bisa melihatnya.</p>
+          <ul class="berkas" id="daftarBayar"></ul></div>
         <div class="aksi" id="tombolAksi"></div>
       </div>
       <div class="pesan galat" id="pesanAksi" role="alert"></div>
@@ -282,14 +292,16 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 const { createClient } = supabase
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
 
-// Aturan sebenarnya (hak, status, total) ada di database: supabase-fase26.sql.
+// Aturan sebenarnya (hak, status, total) ada di database: supabase-fase26.sql + fase27.
 // Pemeriksaan di halaman ini hanya supaya pesan salahnya muncul lebih cepat.
 const el = id => document.getElementById(id)
 const BUCKET = 'bukti-reimburse'
 // Alamat web app pengirim email (kode: apps-script/reimburse-email.gs).
 // Kosong = email belum tersambung; pengajuan tetap tersimpan seperti biasa.
 const EMAIL_API = 'https://script.google.com/macros/s/AKfycbwSsDH7tIclfwSQfMNZq3J2DUAu5aoK4LaYO266mQ3PbURc2ZAQ5uM5FQlVLbDcyI2N/exec'
-const KATEGORI = { transport:'Transport dan perjalanan', operasional:'Operasional kantor', kesehatan:'Kesehatan', lainnya:'Lain-lain' }
+const KATEGORI = { transport:'Transport dan perjalanan', operasional:'Operasional kantor', kesehatan:'Kesehatan',
+  kol:'KOL', affiliate:'Affiliate', creative:'Creative', live:'Live', crm:'CRM', b2b:'B2B', event_marketing:'Event Marketing', lainnya:'Lain-lain' }
+const JENIS_BUKTI = ['Quotation', 'Invoice', 'Result Challenge']   // selain ini: diisi sendiri
 const STATUS = { menunggu:'Menunggu persetujuan', menunggu_bod:'Menunggu BoD', disetujui:'Disetujui, belum dibayar', dibayar:'Sudah dibayar', ditolak:'Ditolak', dibatalkan:'Dibatalkan' }
 const AKSI = {
   setuju:      { label:'Setujui',               kelas:'btn-primary' },
@@ -301,8 +313,8 @@ const AKSI = {
 const MAKS_BYTE = 5 * 1024 * 1024
 const IKON_X = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>'
 
-let profil = null, hak = { setuju:false, bayar:false, bod:false, batas_bod:Infinity }
-let semua = [], peran = 'saya', tabAktif = 'form', dibuka = null, berkas = []
+let profil = null, hak = { setuju:false, bayar:false, bod:false, batas_bod:0 }
+let semua = [], peran = 'saya', tabAktif = 'form', dibuka = null
 let idKirim = crypto.randomUUID()   // sama selama kiriman diulang, supaya tak kembar
 
 const rp = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID')
@@ -323,16 +335,57 @@ function tambahRincian() {
   hitung()
 }
 const bacaRincian = () => [...el('rincian').children].map(d => ({ deskripsi: d.querySelector('.d').value.trim(), nominal: angka(d.querySelector('.n').value) }))
+const totalRincian = () => bacaRincian().reduce((a, x) => a + x.nominal, 0)
 function hitung() {
-  el('total').textContent = rp(bacaRincian().reduce((a, x) => a + x.nominal, 0))
+  el('total').textContent = rp(totalRincian())
   el('rincian').querySelectorAll('.btn-hapus').forEach(b => { b.disabled = el('rincian').children.length === 1 })
+  hitungSisa()
 }
 el('btnTambah').addEventListener('click', () => { tambahRincian(); el('rincian').lastChild.querySelector('.d').focus() })
 el('rincian').addEventListener('click', e => { const b = e.target.closest('.btn-hapus'); if (b) { b.parentElement.remove(); hitung() } })
-el('rincian').addEventListener('input', e => {
-  if (e.target.matches('.n')) { const n = angka(e.target.value); e.target.value = n ? n.toLocaleString('id-ID') : '' }
-  hitung()
-})
+const rapikanAngka = i => { const n = angka(i.value); i.value = n ? n.toLocaleString('id-ID') : '' }
+el('rincian').addEventListener('input', e => { if (e.target.matches('.n')) rapikanAngka(e.target); hitung() })
+
+// ---- Rekening tujuan ----
+// Satu rekening: nominalnya otomatis sebesar total. Lebih dari satu: diketik
+// sendiri, dan pengajuan baru bisa dikirim kalau jumlahnya pas dengan total.
+let noRek = 0
+function tambahRekening(x = {}) {
+  if (el('rekening').children.length >= 10) return
+  const i = ++noRek, d = document.createElement('div')
+  const isian = (k, label, atribut) => `<div class="fg"><label for="rek${i}${k}">${label} *</label><input class="inp inp-full" id="rek${i}${k}" data-k="${k}" ${atribut}></div>`
+  d.className = 'rek-kotak'
+  d.innerHTML = `<div class="rek-atas"><span class="rek-judul"></span><button type="button" class="btn-sm del" data-hapus>Hapus</button></div>
+    <div class="inp-row">${isian('bank', 'Bank atau e-wallet', 'maxlength="60" placeholder="Contoh: BCA"')}${isian('no', 'Nomor rekening', 'inputmode="numeric" maxlength="30" autocomplete="off"')}</div>
+    <div class="inp-row">${isian('nama', 'Nama pemilik rekening', 'maxlength="100"')}${isian('nominal', 'Nominal transfer (Rp)', 'inputmode="numeric" maxlength="17"')}</div>`
+  el('rekening').append(d)
+  isianRek(d, 'bank').value = x.bank || ''; isianRek(d, 'no').value = x.no_rekening || ''; isianRek(d, 'nama').value = x.nama_rekening || ''
+  hitungSisa()
+}
+const isianRek = (d, k) => d.querySelector(`[data-k="${k}"]`)
+const bacaRekening = () => [...el('rekening').children].map(d => ({ bank: isianRek(d, 'bank').value.trim(), no_rekening: isianRek(d, 'no').value.replace(/[\s.-]/g, ''),
+  nama_rekening: isianRek(d, 'nama').value.trim(), nominal: angka(isianRek(d, 'nominal').value) }))
+let mengirim = false
+function hitungSisa() {
+  const kotak = [...el('rekening').children], total = totalRincian(), satu = kotak.length === 1
+  kotak.forEach((d, i) => {
+    d.querySelector('.rek-judul').textContent = satu ? 'Rekening tujuan' : 'Rekening ' + (i + 1)
+    d.querySelector('[data-hapus]').hidden = satu
+    const n = isianRek(d, 'nominal')
+    n.readOnly = satu
+    if (satu) n.value = total ? total.toLocaleString('id-ID') : ''
+  })
+  const sisa = total - bacaRekening().reduce((a, x) => a + x.nominal, 0)
+  el('btnTambahRek').hidden = kotak.length >= 10
+  el('sisaKotak').hidden = satu
+  el('sisaKotak').className = 'total ' + (sisa ? 'salah' : 'pas')
+  el('sisaLabel').textContent = sisa > 0 ? 'Belum dibagi ke rekening' : sisa < 0 ? 'Melebihi total pengajuan' : 'Pas dengan total pengajuan'
+  el('sisa').textContent = rp(Math.abs(sisa))
+  el('btnKirim').disabled = mengirim || sisa !== 0
+}
+el('btnTambahRek').addEventListener('click', () => { tambahRekening(); isianRek(el('rekening').lastChild, 'bank').focus() })
+el('rekening').addEventListener('click', e => { const b = e.target.closest('[data-hapus]'); if (b) { b.closest('.rek-kotak').remove(); hitungSisa() } })
+el('rekening').addEventListener('input', e => { if (e.target.dataset.k === 'nominal') { rapikanAngka(e.target); hitungSisa() } })
 
 // Foto HP bisa di atas 5 MB: diperkecil dulu, tulisan di struk tetap terbaca.
 async function kecilkan(f) {
@@ -346,84 +399,121 @@ async function kecilkan(f) {
     return b && b.size < f.size ? new File([b], f.name, { type:'image/jpeg' }) : f
   } catch (e) { return f }
 }
-el('berkas').addEventListener('change', async function () {
-  const pilih = [...this.files]
-  this.value = ''
-  pesanForm('', '')
-  for (const asli of pilih) {
-    if (!['image/jpeg','image/png','application/pdf'].includes(asli.type)) { pesanForm(`${asli.name} tidak bisa dipakai. Bukti harus JPG, PNG, atau PDF.`, 'galat'); continue }
-    const f = await kecilkan(asli)
-    if (f.size > MAKS_BYTE) { pesanForm(`${asli.name} lebih dari 5 MB.`, 'galat'); continue }
-    if (berkas.length >= 10) { pesanForm('Maksimal 10 bukti.', 'galat'); break }
-    berkas.push({ f, nama: asli.name, path: null })
+// Pemilih berkas, dipakai dua kali: bukti pengajuan (dengan jenis) dan bukti transfer.
+function pemilihBerkas(idInput, idDaftar, denganJenis, pesan) {
+  const isi = []
+  const buang = b => { if (b.path) sb.storage.from(BUCKET).remove([b.path]) }   // sisa kiriman yang gagal
+  function gambar() {
+    el(idDaftar).innerHTML = isi.map((b, i) => `<li><span>${escHtml(b.nama)}</span>` + (denganJenis
+      ? `<select class="inp inp-sm" data-jenis="${i}" aria-label="Jenis bukti ${escHtml(b.nama)}"><option value="">Pilih jenis bukti</option>` +
+        [...JENIS_BUKTI, 'lain'].map(j => `<option value="${j}"${b.jenis === j ? ' selected' : ''}>${j === 'lain' ? 'Lain-lain (isi sendiri)' : j}</option>`).join('') + '</select>' +
+        (b.jenis === 'lain' ? `<input class="inp inp-sm" data-lain="${i}" maxlength="60" placeholder="Contoh: Struk tol" aria-label="Tulis jenis bukti" value="${escHtml(b.lain)}">` : '')
+      : '') + `<button type="button" class="btn-sm del" data-buang="${i}">Hapus</button></li>`).join('')
   }
-  gambarBerkas()
-})
-function gambarBerkas() {
-  el('daftarBerkas').innerHTML = berkas.map((b, i) => `<li><span>${escHtml(b.nama)}</span><button type="button" class="btn-sm del" data-i="${i}">Hapus</button></li>`).join('')
+  el(idInput).addEventListener('change', async function () {
+    const pilih = [...this.files]
+    this.value = ''
+    pesan('')
+    for (const asli of pilih) {
+      if (!['image/jpeg','image/png','application/pdf'].includes(asli.type)) { pesan(`${asli.name} tidak bisa dipakai. Berkas harus JPG, PNG, atau PDF.`); continue }
+      const f = await kecilkan(asli)
+      if (f.size > MAKS_BYTE) { pesan(`${asli.name} lebih dari 5 MB.`); continue }
+      if (isi.length >= 10) { pesan('Maksimal 10 berkas.'); break }
+      isi.push({ f, nama: asli.name, path: null, jenis: '', lain: '' })
+    }
+    gambar()
+  })
+  el(idDaftar).addEventListener('change', e => {
+    const i = e.target.dataset.jenis
+    if (i === undefined) return
+    isi[i].jenis = e.target.value; gambar()
+    const lanjut = el(idDaftar).querySelector(`[data-lain="${i}"]`) || el(idDaftar).querySelector(`[data-jenis="${i}"]`)
+    lanjut.focus()
+  })
+  el(idDaftar).addEventListener('input', e => { if (e.target.dataset.lain !== undefined) isi[e.target.dataset.lain].lain = e.target.value })
+  el(idDaftar).addEventListener('click', e => {
+    const b = e.target.closest('[data-buang]')
+    if (b) { buang(isi.splice(Number(b.dataset.buang), 1)[0]); gambar() }
+  })
+  const jenisnya = b => b.jenis === 'lain' ? b.lain.trim() : b.jenis
+  return {
+    isi,
+    kosongkan(terpakai) { if (!terpakai) isi.forEach(buang); isi.length = 0; gambar() },
+    // Isian jenis pertama yang belum lengkap, atau null.
+    jenisKosong() { const i = isi.findIndex(b => !jenisnya(b)); return i < 0 ? null : el(idDaftar).querySelector(`[data-lain="${i}"]`) || el(idDaftar).querySelector(`[data-jenis="${i}"]`) },
+    async unggah(folder) {
+      for (const b of isi) {
+        if (b.path) continue               // sudah terunggah di percobaan sebelumnya
+        const ext = { 'application/pdf':'pdf', 'image/png':'png' }[b.f.type] || 'jpg'
+        const path = `${profil.id}/${folder}/${crypto.randomUUID()}.${ext}`
+        const { error } = await sb.storage.from(BUCKET).upload(path, b.f, { contentType: b.f.type })
+        if (error) throw new Error(`Berkas ${b.nama} gagal diunggah.`)
+        b.path = path
+      }
+      return isi.map(b => ({ path: b.path, nama: b.nama, ...(denganJenis ? { jenis: jenisnya(b) } : {}) }))
+    }
+  }
 }
-el('daftarBerkas').addEventListener('click', e => {
-  const b = e.target.closest('[data-i]')
-  if (!b) return
-  const [x] = berkas.splice(Number(b.dataset.i), 1)
-  if (x.path) sb.storage.from(BUCKET).remove([x.path])   // sisa kiriman yang gagal
-  gambarBerkas()
-})
+const bukti = pemilihBerkas('berkas', 'daftarBerkas', true, t => pesanForm(t, 'galat'))
+const buktiBayar = pemilihBerkas('berkasBayar', 'daftarBayar', false, t => { el('pesanAksi').textContent = t })
 
 function pesanForm(teks, jenis) { el('pesanForm').className = 'pesan ' + jenis; el('pesanForm').textContent = teks }
 // Mengembalikan [elemen, pesan] untuk isian pertama yang belum benar.
 function cariSalah(d) {
   if (!d.kategori) return [el('kategori'), 'Kategori belum dipilih.']
-  if (!d.tanggal) return [el('tanggal'), 'Tanggal pengeluaran belum diisi.']
-  if (d.tanggal > tanggalLokal()) return [el('tanggal'), 'Tanggal pengeluaran melewati hari ini.']
+  if (!d.tanggal) return [el('tanggal'), 'Tanggal belum diisi.']
+  if (d.tanggal > tanggalLokal()) return [el('tanggal'), 'Tanggal melewati hari ini.']
   if (!d.keperluan) return [el('keperluan'), 'Keperluan belum diisi.']
   const i = d.rincian.findIndex(x => !x.deskripsi || !x.nominal)
   if (i >= 0) return [el('rincian').children[i].querySelector(d.rincian[i].deskripsi ? '.n' : '.d'), `Rincian ke-${i + 1} belum lengkap.`]
-  if (!berkas.length) return [el('berkas'), 'Lampirkan minimal satu bukti.']
-  if (!d.bank) return [el('bank'), 'Bank belum diisi.']
-  if (!/^\d{5,25}$/.test(d.no_rekening)) return [el('noRek'), 'Nomor rekening harus 5 sampai 25 angka.']
-  if (!d.nama_rekening) return [el('namaRek'), 'Nama pemilik rekening belum diisi.']
+  if (!bukti.isi.length) return [el('berkas'), 'Lampirkan minimal satu bukti.']
+  const jk = bukti.jenisKosong()
+  if (jk) return [jk, 'Jenis bukti belum dipilih atau diisi.']
+  for (const [n, x] of d.rekening.entries()) {
+    const kotak = el('rekening').children[n], ke = d.rekening.length > 1 ? ` ke-${n + 1}` : ''
+    if (!x.bank) return [isianRek(kotak, 'bank'), `Bank rekening${ke} belum diisi.`]
+    if (!/^\d{5,25}$/.test(x.no_rekening)) return [isianRek(kotak, 'no'), `Nomor rekening${ke} harus 5 sampai 25 angka.`]
+    if (!x.nama_rekening) return [isianRek(kotak, 'nama'), `Nama pemilik rekening${ke} belum diisi.`]
+    if (!x.nominal) return [isianRek(kotak, 'nominal'), `Nominal rekening${ke} belum diisi.`]
+  }
+  if (!/^[^\s@,;<>"']+@[^\s@,;<>"']+\.[^\s@,;<>"']{2,}$/.test(d.email)) return [el('email'), 'Email pemohon belum diisi atau tidak benar.']
   return null
 }
 el('formR').addEventListener('submit', async function (e) {
   e.preventDefault()
   const d = { id_kirim: idKirim, kategori: el('kategori').value, tanggal: el('tanggal').value, keperluan: el('keperluan').value.trim(),
-    rincian: bacaRincian(), bank: el('bank').value.trim(), no_rekening: el('noRek').value.replace(/[\s.-]/g, ''), nama_rekening: el('namaRek').value.trim() }
+    rincian: bacaRincian(), rekening: bacaRekening(), email: el('email').value.trim() }
   const salah = cariSalah(d)
   if (salah) { pesanForm(salah[1], 'galat'); salah[0].focus(); return }
   const tombol = el('btnKirim')
-  tombol.disabled = true; tombol.textContent = 'Mengirim…'; pesanForm('', '')
+  mengirim = tombol.disabled = true; tombol.textContent = 'Mengirim…'; pesanForm('', '')
   try {
-    for (const b of berkas) {
-      if (b.path) continue                 // sudah terunggah di percobaan sebelumnya
-      const ext = { 'application/pdf':'pdf', 'image/png':'png' }[b.f.type] || 'jpg'
-      const path = `${profil.id}/${idKirim}/${crypto.randomUUID()}.${ext}`
-      const { error } = await sb.storage.from(BUCKET).upload(path, b.f, { contentType: b.f.type })
-      if (error) throw new Error(`Bukti ${b.nama} gagal diunggah.`)
-      b.path = path
-    }
-    d.bukti = berkas.map(b => ({ path: b.path, nama: b.nama }))
+    d.bukti = await bukti.unggah(idKirim)
     const { data: nomor, error } = await sb.rpc('ajukan_reimburse', { p: d })
     if (error) throw new Error(error.message)
-    kosongkan()
+    kosongkan(true)
     pesanForm(`Pengajuan ${nomor} terkirim. Pantau statusnya di tab Pengajuan saya.`, 'ok')
     muat()
   } catch (err) {
     pesanForm(err.message + ' Isian Anda masih tersimpan di form ini.', 'galat')
   }
-  tombol.disabled = false; tombol.textContent = 'Kirim pengajuan'
+  mengirim = false; tombol.textContent = 'Kirim pengajuan'; hitungSisa()
 })
-// Rekening sengaja tidak dikosongkan: biasanya sama untuk pengajuan berikutnya.
-function kosongkan() {
-  idKirim = crypto.randomUUID(); berkas = []
+// Rekening pertama & email sengaja tidak dikosongkan: biasanya sama untuk berikutnya.
+function kosongkan(terpakai) {
+  idKirim = crypto.randomUUID(); bukti.kosongkan(terpakai)
+  while (el('rekening').children.length > 1) el('rekening').lastChild.remove()
   el('kategori').value = ''; el('tanggal').value = ''; el('keperluan').value = ''
   el('rincian').textContent = ''
-  tambahRincian(); gambarBerkas()
+  tambahRincian()
 }
 function isiRekeningTerakhir() {
   const r = semua.find(x => x.karyawan_id === profil.id)
-  if (!r || el('noRek').value || el('bank').value) return
-  el('bank').value = r.bank; el('noRek').value = r.no_rekening; el('namaRek').value = r.nama_rekening
+  const d = el('rekening').firstChild
+  if (!r || isianRek(d, 'no').value || isianRek(d, 'bank').value) return
+  const x = r.rekening[0]
+  isianRek(d, 'bank').value = x.bank; isianRek(d, 'no').value = x.no_rekening; isianRek(d, 'nama').value = x.nama_rekening
+  if (r.email_pemohon) el('email').value = r.email_pemohon
 }
 
 // ---- Email pemberitahuan ----
@@ -445,7 +535,7 @@ async function kabariEmail() {
     // Tanpa header Content-Type khusus: Apps Script tidak melayani preflight.
     const h = await (await fetch(EMAIL_API, { method:'POST', body: JSON.stringify({ token: session.access_token, id }) })).json()
     if (h.ok) localStorage.setItem(KUNCI_KABAR, JSON.stringify([...sudah, ...baru.filter(r => h.terkirim.includes(r.id)).map(kunci)].slice(-300)))
-  } catch (e) { console.warn('Email reimburse belum terkirim:', e) }
+  } catch (e) { console.warn('Email request payment belum terkirim:', e) }
 }
 
 // ---- Daftar ----
@@ -519,6 +609,7 @@ function aksiBoleh(r) {
   if (r.status === 'dibayar')   return hak.bayar ? ['batal_bayar'] : []
   return []
 }
+const tombolBukti = b => `<button type="button" class="btn-sm" data-bukti="${escHtml(b.path)}">${escHtml((b.jenis ? b.jenis + ': ' : '') + b.nama)}</button>`
 async function bukaDetail(id) {
   const r = dibuka = semua.find(x => x.id === id)
   if (!r) return
@@ -526,31 +617,45 @@ async function bukaDetail(id) {
   const isi = [['Status', lencana(r.status)], ['Pemohon', escHtml(r.nama_pemohon + (r.divisi_pemohon ? ' (' + r.divisi_pemohon + ')' : ''))],
     ['Kategori', escHtml(KATEGORI[r.kategori] || r.kategori)], ['Tanggal', escHtml(tglIndo(r.tanggal))], ['Keperluan', escHtml(r.keperluan)],
     ['Rincian', r.rincian.map(x => escHtml(x.deskripsi) + ': <span class="angka">' + rp(x.nominal) + '</span>').join('\n')],
-    ['Transfer ke', escHtml(r.bank) + ' <span class="rek">' + escHtml(r.no_rekening) + '</span>\na.n. ' + escHtml(r.nama_rekening)],
-    ['Bukti', r.bukti.map((b, i) => `<button type="button" class="btn-sm" data-bukti="${i}">${escHtml(b.nama)}</button>`).join(' ')],
+    ['Transfer ke', r.rekening.map(x => '<div class="rek-baris">' + escHtml(x.bank) + ' <span class="rek">' + escHtml(x.no_rekening) + '</span>\na.n. ' + escHtml(x.nama_rekening) +
+      (r.rekening.length > 1 ? '\nNominal <span class="rek angka">' + rp(x.nominal) + '</span>' : '') + '</div>').join('')],
+    ['Email pemohon', escHtml(r.email_pemohon || '')],
+    ['Bukti', r.bukti.map(tombolBukti).join(' ')], ['Bukti transfer', '<span id="buktiTransfer"></span>'],
     ['Riwayat', '<span id="riwayat">Memuat…</span>']]
   el('detailIsi').innerHTML = isi.map(x => `<dt>${x[0]}</dt><dd>${x[1]}</dd>`).join('')
 
   const aksi = aksiBoleh(r), sendiri = milikSaya(r)
   el('blokAksi').hidden = !aksi.length
   el('blokCatatan').hidden = sendiri
+  el('blokTransfer').hidden = !aksi.includes('bayar')
+  buktiBayar.kosongkan()
   el('catatan').value = ''; el('pesanAksi').textContent = ''
   el('labelCatatan').textContent = aksi.includes('batal_bayar') ? 'Alasan *' : 'Catatan untuk pemohon (wajib bila menolak)'
   el('tombolAksi').innerHTML = aksi.map(a => `<button type="button" class="${AKSI[a].kelas}" data-aksi="${a}">${AKSI[a].label}</button>`).join('')
+  tampilTransfer(r, [])
   el('modalDetail').classList.add('open')
 
-  const { data, error } = await sb.from('reimburse_riwayat').select('waktu,aktor_nama,aksi,catatan').eq('reimburse_id', id).order('id')
+  const { data, error } = await sb.from('reimburse_riwayat').select('waktu,aktor_nama,aksi,catatan,lampiran').eq('reimburse_id', id).order('id')
   if (dibuka !== r) return               // sudah pindah ke pengajuan lain
-  el('riwayat').textContent = error ? 'Riwayat gagal dimuat.' : data.map(h =>
+  if (error) { el('riwayat').textContent = 'Riwayat gagal dimuat.'; return }
+  tampilTransfer(r, data)
+  el('riwayat').textContent = data.map(h =>
     new Date(h.waktu).toLocaleString('id-ID', { day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }) +
     ' · ' + h.aksi + ' oleh ' + h.aktor_nama + (h.catatan ? '\n“' + h.catatan + '”' : '')).join('\n')
+}
+// Bukti dari pembayaran terakhir; yang sudah dibatalkan tidak ditampilkan.
+function tampilTransfer(r, riwayat) {
+  const h = r.status === 'dibayar' ? riwayat.filter(x => x.aksi === 'dibayar').pop() : null
+  const dd = el('buktiTransfer').parentElement, ada = !!(h && h.lampiran)
+  dd.hidden = dd.previousElementSibling.hidden = !ada
+  if (ada) el('buktiTransfer').innerHTML = h.lampiran.map(tombolBukti).join(' ')
 }
 el('detailIsi').addEventListener('click', async e => {
   const b = e.target.closest('[data-bukti]')
   if (!b) return
   // Tab dibuka lebih dulu: membukanya sesudah menunggu server diblokir browser HP.
   const w = window.open('', '_blank')
-  const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(dibuka.bukti[Number(b.dataset.bukti)].path, 120)
+  const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(b.dataset.bukti, 120)
   if (error) { if (w) w.close(); el('pesanAksi').textContent = 'Bukti gagal dibuka. Coba lagi.'; return }
   if (w) { w.opener = null; w.location.href = data.signedUrl } else window.location.href = data.signedUrl
 })
@@ -560,6 +665,7 @@ el('tombolAksi').addEventListener('click', async e => {
   const a = b.dataset.aksi, catatan = el('catatan').value.trim(), r = dibuka
   el('pesanAksi').textContent = ''
   if (AKSI[a].alasan && !catatan) { el('pesanAksi').textContent = 'Tulis alasannya dulu.'; el('catatan').focus(); return }
+  if (a === 'bayar' && !buktiBayar.isi.length) { el('pesanAksi').textContent = 'Lampirkan bukti transfer dulu.'; el('berkasBayar').focus(); return }
   if (AKSI[a].yakin && !b.dataset.yakin) {
     b.dataset.yakin = '1'; b.textContent = AKSI[a].yakin
     setTimeout(() => { if (!b.disabled) { delete b.dataset.yakin; b.textContent = AKSI[a].label } }, 6000)
@@ -567,12 +673,17 @@ el('tombolAksi').addEventListener('click', async e => {
   }
   const tombol = el('tombolAksi').querySelectorAll('button')
   tombol.forEach(x => { x.disabled = true })
-  const { error } = await sb.rpc('putuskan_reimburse', { p_id: r.id, p_aksi: a, p_catatan: catatan || null })
+  let error = null
+  try {
+    const p_bukti = a === 'bayar' ? await buktiBayar.unggah('bayar-' + r.id) : null
+    error = (await sb.rpc('putuskan_reimburse', { p_id: r.id, p_aksi: a, p_catatan: catatan || null, p_bukti })).error
+  } catch (err) { error = err }
   if (error) {
     tombol.forEach(x => { x.disabled = false }); delete b.dataset.yakin; b.textContent = AKSI[a].label
     el('pesanAksi').textContent = error.message
     return
   }
+  if (a === 'bayar') buktiBayar.kosongkan(true)
   cm('modalDetail')
   toast(r.nomor + ' tersimpan')
   muat()
@@ -589,7 +700,7 @@ async function init() {
   isiSidebarProfil(ambilProfilSidebar(session.user.id))
 
   const [kRes, hRes] = await Promise.all([
-    sb.from('karyawan').select('id,nama_lengkap,role,foto_url,status').eq('id', session.user.id).single(),
+    sb.from('karyawan').select('id,nama_lengkap,email,role,foto_url,status').eq('id', session.user.id).single(),
     sb.rpc('hak_reimburse')
   ])
   const k = kRes.data
@@ -604,9 +715,10 @@ async function init() {
   el('kategori').innerHTML = '<option value="">Pilih kategori</option>' + Object.entries(KATEGORI).map(x => `<option value="${x[0]}">${x[1]}</option>`).join('')
   el('saring').innerHTML = '<option value="">Semua status</option>' + Object.entries(STATUS).map(x => `<option value="${x[0]}">${x[1]}</option>`).join('')
   el('tanggal').max = tanggalLokal()
-  el('namaRek').value = k.nama_lengkap || ''
+  el('email').value = k.email || ''
+  tambahRekening({ nama_rekening: k.nama_lengkap })
   kosongkan()
-  if (petugas()) pasangTabPeran('tabPeran', t => { peran = t; gambarTab(); gambarDaftar() }, { labelKelola: 'Kelola Reimburse' })
+  if (petugas()) pasangTabPeran('tabPeran', t => { peran = t; gambarTab(); gambarDaftar() }, { labelKelola: 'Kelola Pengajuan' })
   else gambarTab()
   el('lo').style.display = 'none'
   muat()

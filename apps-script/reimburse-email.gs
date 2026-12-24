@@ -1,4 +1,4 @@
-// reimburse-email.gs — email pemberitahuan reimburse di tiap tahap
+// reimburse-email.gs — email pemberitahuan Request Payment di tiap tahap
 //
 // Dipanggil halaman reimburse.html sesudah pengajuan atau keputusan tersimpan.
 // Halaman hanya mengirim token login dan ID pengajuan; tahap, isi, dan penerima
@@ -27,12 +27,13 @@ const SUPABASE_URL = 'https://lguhgtzqcacqjkckcbth.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxndWhndHpxY2FjcWprY2tjYnRoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIzNTIxNTIsImV4cCI6MjA5NzkyODE1Mn0.hJI-gtGnZvKdIeApSrszdXR9zJI70con4jUVfbuNDHk';
 
 const PERAN = ['EMAIL_MANAGER', 'EMAIL_BOD', 'EMAIL_HR', 'EMAIL_FINANCE', 'EMAIL_PEMBUKUAN'];
-const KATEGORI = { transport: 'Transport dan perjalanan', operasional: 'Operasional kantor', kesehatan: 'Kesehatan', lainnya: 'Lain-lain' };
+const KATEGORI = { transport: 'Transport dan perjalanan', operasional: 'Operasional kantor', kesehatan: 'Kesehatan',
+  kol: 'KOL', affiliate: 'Affiliate', creative: 'Creative', live: 'Live', crm: 'CRM', b2b: 'B2B', event_marketing: 'Event Marketing', lainnya: 'Lain-lain' };
 const HARI_BERLAKU = 7;   // perubahan yang lebih lama tidak dikabarkan lagi
 const POLA_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 function doGet() {
-  return ContentService.createTextOutput('Reimburse dibuka lewat HRIS.');
+  return ContentService.createTextOutput('Request Payment dibuka lewat HRIS.');
 }
 
 function doPost(e) {
@@ -76,7 +77,7 @@ function kabari_(token, id) {
         props.setProperty(kunci, String(Date.now()));
         return true;
       } catch (err) {
-        console.error(r.nomor + ': ' + err.message);   // dicoba lagi saat halaman reimburse dibuka
+        console.error(r.nomor + ': ' + err.message);   // dicoba lagi saat halaman Request Payment dibuka
         return false;
       }
     }).map(function (r) { return r.id; });
@@ -103,12 +104,12 @@ function bersihkan_(props, atur) {
 // Isi & penerima menurut tahap. `wajibBod`: nominalnya mencapai batas BoD.
 function tahap_(r, wajibBod) {
   return {
-    menunggu: { ke: PERAN, judul: 'Reimburse baru', pesan: 'Ada pengajuan reimburse baru yang menunggu keputusan Manager atau HR.' +
+    menunggu: { ke: PERAN, judul: 'Request Payment baru', pesan: 'Ada pengajuan pembayaran baru yang menunggu keputusan Manager atau HR.' +
       (wajibBod ? ' Setelah itu perlu persetujuan BoD.' : ' Persetujuan BoD tidak diperlukan, tetapi BoD bisa menolaknya sebelum dibayar.') },
-    menunggu_bod: { ke: ['EMAIL_BOD'], judul: 'Perlu persetujuan BoD', pesan: 'Reimburse ini sudah disetujui Manager atau HR dan menunggu persetujuan BoD. Satu persetujuan BoD sudah cukup.' },
-    disetujui: { ke: ['EMAIL_FINANCE'], judul: 'Siap ditransfer', pesan: 'Reimburse ini sudah disetujui. Silakan transfer, lalu tandai sudah dibayar di HRIS.' },
-    dibayar: { ke: ['EMAIL_PEMBUKUAN'], pemohon: true, judul: 'Sudah dibayar', pesan: 'Reimburse ini sudah dibayar.' },
-    ditolak: { ke: [], pemohon: true, judul: 'Ditolak', pesan: 'Reimburse ini ditolak. Alasannya bisa dibaca di HRIS.' }
+    menunggu_bod: { ke: ['EMAIL_BOD'], judul: 'Perlu persetujuan BoD', pesan: 'Pengajuan ini sudah disetujui Manager atau HR dan menunggu persetujuan BoD. Satu persetujuan BoD sudah cukup.' },
+    disetujui: { ke: ['EMAIL_FINANCE'], judul: 'Siap ditransfer', pesan: 'Pengajuan ini sudah disetujui. Silakan transfer, lalu lampirkan bukti transfer dan tandai sudah dibayar di HRIS.' },
+    dibayar: { ke: ['EMAIL_PEMBUKUAN'], pemohon: true, judul: 'Sudah dibayar', pesan: 'Pengajuan ini sudah dibayar. Bukti transfernya bisa dilihat di HRIS.' },
+    ditolak: { ke: [], pemohon: true, judul: 'Ditolak', pesan: 'Pengajuan ini ditolak. Alasannya bisa dibaca di HRIS.' }
   }[r.status];
 }
 
@@ -136,7 +137,7 @@ function kirim_(r, atur, wajibBod) {
     ['Nomor', r.nomor],
     ['Pemohon', r.nama_pemohon + (r.divisi_pemohon ? ' (' + r.divisi_pemohon + ')' : '')],
     ['Kategori', KATEGORI[r.kategori] || r.kategori],
-    ['Tanggal pengeluaran', String(r.tanggal).split('-').reverse().join('/')],
+    ['Tanggal', String(r.tanggal).split('-').reverse().join('/')],
     ['Keperluan', r.keperluan],
     ['Rincian', r.rincian.map(function (x) { return x.deskripsi + ': ' + rupiah_(x.nominal); }).join('\n')],
     ['Total', rupiah_(r.total)]
