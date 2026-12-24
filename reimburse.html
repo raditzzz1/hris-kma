@@ -286,6 +286,9 @@ const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
 // Pemeriksaan di halaman ini hanya supaya pesan salahnya muncul lebih cepat.
 const el = id => document.getElementById(id)
 const BUCKET = 'bukti-reimburse'
+// Alamat web app pengirim email (kode: apps-script/reimburse-email.gs).
+// Kosong = email belum tersambung; pengajuan tetap tersimpan seperti biasa.
+const EMAIL_API = ''
 const KATEGORI = { transport:'Transport dan perjalanan', operasional:'Operasional kantor', kesehatan:'Kesehatan', lainnya:'Lain-lain' }
 const STATUS = { menunggu:'Menunggu persetujuan', disetujui:'Disetujui, belum dibayar', dibayar:'Sudah dibayar', ditolak:'Ditolak', dibatalkan:'Dibatalkan' }
 const AKSI = {
@@ -423,6 +426,25 @@ function isiRekeningTerakhir() {
   el('bank').value = r.bank; el('noRek').value = r.no_rekening; el('namaRek').value = r.nama_rekening
 }
 
+// ---- Email pemberitahuan ----
+// Isi & penerimanya ditentukan script, bukan halaman ini. Yang gagal terkirim
+// dicoba lagi tiap pemohon membuka halaman ini; script mencegah kiriman ganda.
+const KUNCI_KABAR = 'hris.reimburse.dikabari'
+async function kabariEmail() {
+  if (!EMAIL_API) return
+  let sudah = []
+  try { sudah = JSON.parse(localStorage.getItem(KUNCI_KABAR)) || [] } catch (e) {}
+  const batas = Date.now() - 7 * 86400000
+  const id = semua.filter(r => milikSaya(r) && r.status === 'menunggu' && new Date(r.created_at) > batas && !sudah.includes(r.id)).map(r => r.id).slice(0, 20)
+  if (!id.length) return
+  try {
+    const { data:{ session } } = await sb.auth.getSession()
+    // Tanpa header Content-Type khusus: Apps Script tidak melayani preflight.
+    const h = await (await fetch(EMAIL_API, { method:'POST', body: JSON.stringify({ token: session.access_token, id }) })).json()
+    if (h.ok) localStorage.setItem(KUNCI_KABAR, JSON.stringify([...sudah, ...h.terkirim].slice(-50)))
+  } catch (e) { console.warn('Email reimburse belum terkirim:', e) }
+}
+
 // ---- Daftar ----
 const petugas = () => hak.setuju || hak.bayar
 const milikSaya = r => r.karyawan_id === profil.id
@@ -445,6 +467,7 @@ async function muat() {
   semua = hasil
   isiRekeningTerakhir()
   gambarTab(); gambarDaftar()
+  kabariEmail()   // tidak ditunggu: pengajuannya sudah aman tersimpan
 }
 function gambarTab() {
   const n = semua.filter(perluProses).length

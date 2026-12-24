@@ -653,7 +653,7 @@ function renderQuickLinks (isAdmin) {
 // Hanya untuk petugas; miliknya sendiri tidak dihitung karena harus diputuskan
 // petugas lain. Gagal memuat = tanpa angka, dashboard tetap jalan.
 async function tandaiReimburse (karyw) {
-  if (!['hr_admin', 'admin_reimburse'].includes(karyw.role)) return
+  if (!['hr_admin', 'manager'].includes(karyw.role)) return
   const { count } = await sb.from('reimburse').select('id', { count: 'exact', head: true })
     .in('status', ['menunggu', 'disetujui']).neq('karyawan_id', karyw.id)
   const tombol = document.getElementById('qlReimburse')
