@@ -645,7 +645,7 @@ function renderQuickLinks (isAdmin) {
     { icon:'banknote', label:'Request Payment',    url:'reimburse.html', id:'qlReimburse' },
   ]
   if (isAdmin) links.push({ icon:'chart', label:'Laporan<br>HR', url:'laporan.html' })
-  const tampil = document.body.classList.contains('role-bod') ? links.filter(l => ['reimburse.html', 'karyawan.html'].includes(l.url)) : links
+  const tampil = document.body.classList.contains('role-bod') ? links.filter(l => ['tiket.html', 'reimburse.html', 'karyawan.html'].includes(l.url)) : links
   document.getElementById('quickLinks').innerHTML = tampil.map(l =>
     `<div class="quick-link"${l.id ? ` id="${l.id}"` : ''} onclick="go('${l.url}')">${ic(l.icon)}<span class="ql-label">${l.label}</span></div>`
   ).join('')

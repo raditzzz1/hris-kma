@@ -657,6 +657,8 @@ async function init() {
     if (k.role === 'hr_admin') ['adminNavLbl','navLokasi','navLaporan','navLog'].forEach(id => { el(id).style.display = '' })
   }
 
+  // BoD tidak punya divisi di HRIS, padahal divisi wajib di tiket.
+  if (profil.role === 'bod' && !profil.divisi?.nama) profil.divisi = { nama: 'BoD' }
   const divisi = [...DIVISI]
   if (profil.divisi?.nama && !divisi.includes(profil.divisi.nama)) divisi.unshift(profil.divisi.nama)
   el('divisi').innerHTML = '<option value="">Pilih divisi</option>' + divisi.map(d => `<option>${escHtml(d)}</option>`).join('')
