@@ -145,6 +145,8 @@
     .rinci .rek { font-size:1.05rem; font-weight:700; user-select:all; }
     .angka { font-variant-numeric:tabular-nums; white-space:nowrap; font-weight:600; }
     .kecil { font-size:.75rem; color:var(--muted); }
+    .halaman { display:flex; align-items:center; justify-content:center; gap:.75rem; white-space:nowrap; margin-top:1rem; font-size:.82rem; color:var(--muted); }
+    .halaman button:disabled { opacity:.45; pointer-events:none; }
     .aksi { display:flex; gap:.6rem; flex-wrap:wrap; }
     .btn-tolak { padding:.6rem 1.1rem; background:white; color:#b91c1c; border:1.5px solid #fecaca; border-radius:9px; font-size:.875rem; font-weight:600; cursor:pointer; }
     [hidden] { display:none !important; }
@@ -268,6 +270,11 @@
         <thead><tr><th>Nomor</th><th>Pemohon</th><th>Keperluan</th><th>Total</th><th>Status</th><th>Detail</th></tr></thead>
         <tbody id="baris"></tbody>
       </table></div></div>
+      <nav class="halaman" id="halaman" aria-label="Halaman daftar" hidden>
+        <button class="btn-secondary" type="button" data-geser="-1">Sebelumnya</button>
+        <span id="halamanKe" role="status"></span>
+        <button class="btn-secondary" type="button" data-geser="1">Berikutnya</button>
+      </nav>
     </section>
   </main>
 </div>
@@ -597,10 +604,12 @@ function gambarTab() {
   el('panelDaftar').hidden = tabAktif === 'form'
   el('saring').hidden = tabAktif === 'proses'
 }
-el('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tabAktif = b.dataset.tab; gambarTab(); gambarDaftar() } })
+el('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tabAktif = b.dataset.tab; halaman = 1; gambarTab(); gambarDaftar() } })
 
 const lencana = s => `<span class="badge ${STATUS[s] ? s : ''}">${escHtml(STATUS[s] || s)}</span>`
 const TANPA_BUKTI = '<span class="badge tanpa-bukti">Tanpa bukti</span>'
+const PER_HALAMAN = 20
+let halaman = 1
 function gambarDaftar() {
   if (tabAktif === 'form') return
   const q = el('cari').value.trim().toLowerCase(), s = tabAktif === 'proses' ? '' : el('saring').value
@@ -612,12 +621,20 @@ function gambarDaftar() {
   const gugur = s ? [] : lihat.filter(r => ['ditolak', 'dibatalkan'].includes(r.status))
   el('ringkas').textContent = lihat.length ? `${lihat.length} pengajuan, total ${rp(lihat.filter(r => !gugur.includes(r)).reduce((a, r) => a + Number(r.total), 0))}` +
     (gugur.length ? ` (tanpa ${gugur.length} yang ditolak atau dibatalkan)` : '') : ''
-  el('baris').innerHTML = lihat.length ? lihat.map(r => `<tr>
+  // Yang perlu diproses tampil semua, supaya tidak ada yang terlewat di halaman berikutnya.
+  const banyak = tabAktif === 'proses' ? 1 : Math.max(1, Math.ceil(lihat.length / PER_HALAMAN))
+  halaman = Math.min(halaman, banyak)
+  el('halaman').hidden = banyak === 1
+  el('halamanKe').textContent = `Halaman ${halaman} dari ${banyak}`
+  el('halaman').querySelector('[data-geser="-1"]').disabled = halaman === 1
+  el('halaman').querySelector('[data-geser="1"]').disabled = halaman === banyak
+  const tampil = banyak === 1 ? lihat : lihat.slice((halaman - 1) * PER_HALAMAN, halaman * PER_HALAMAN)
+  el('baris').innerHTML = tampil.length ? tampil.map(r => `<tr>
       <td><div><strong style="font-weight:600;white-space:nowrap">${escHtml(r.nomor)}</strong><div class="kecil">${escHtml(tglIndo(tanggalLokal(new Date(r.created_at))))}</div></div></td>
       <td><div>${escHtml(r.nama_pemohon)}<div class="kecil">${escHtml(r.divisi_pemohon || '')}</div></div></td>
       <td><div>${escHtml(r.keperluan.length > 80 ? r.keperluan.slice(0, 80) + '…' : r.keperluan)}<div class="kecil">${escHtml(KATEGORI[r.kategori] || r.kategori)}</div></div></td>
       <td class="angka">${rp(r.total)}</td>
-      <td>${lencana(r.status)}${r.bukti.length ? '' : '<div style="margin-top:.3rem">' + TANPA_BUKTI + '</div>'}</td>
+      <td><div>${lencana(r.status)}${r.bukti.length ? '' : '<div style="margin-top:.3rem">' + TANPA_BUKTI + '</div>'}</div></td>
       <td><button class="btn-sm" type="button" data-detail="${escHtml(r.id)}">Lihat</button></td>
     </tr>`).join('')
     : `<tr class="empty-row"><td colspan="6">${q || s ? 'Tidak ada pengajuan yang cocok.' : tabAktif === 'proses' ? 'Tidak ada yang perlu diproses.' : 'Belum ada pengajuan.'}</td></tr>`
@@ -724,8 +741,15 @@ el('tombolAksi').addEventListener('click', async e => {
   muat()
 })
 
-el('cari').addEventListener('input', gambarDaftar)
-el('saring').addEventListener('change', gambarDaftar)
+const saringUlang = () => { halaman = 1; gambarDaftar() }
+el('cari').addEventListener('input', saringUlang)
+el('saring').addEventListener('change', saringUlang)
+el('halaman').addEventListener('click', e => {
+  const b = e.target.closest('[data-geser]')
+  if (!b) return
+  halaman += Number(b.dataset.geser); gambarDaftar()
+  window.scrollTo({ top: 0 })
+})
 el('btnMuat').addEventListener('click', muat)
 document.addEventListener('keydown', e => { if (e.key === 'Escape') cm('modalDetail') })
 
@@ -753,7 +777,7 @@ async function init() {
   el('email').value = k.email || ''
   tambahRekening({ nama_rekening: k.nama_lengkap })
   kosongkan()
-  if (petugas()) pasangTabPeran('tabPeran', t => { peran = t; gambarTab(); gambarDaftar() }, { labelKelola: 'Kelola Pengajuan' })
+  if (petugas()) pasangTabPeran('tabPeran', t => { peran = t; halaman = 1; gambarTab(); gambarDaftar() }, { labelKelola: 'Kelola Pengajuan' })
   else gambarTab()
   el('lo').style.display = 'none'
   muat()
