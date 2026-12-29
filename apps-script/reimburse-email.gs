@@ -7,7 +7,7 @@
 // TAHAP            PENERIMA
 //   masuk          Manager, BoD, HR, Finance, Pembukuan
 //   menunggu BoD   BoD (pengajuan Manager: semua seperti "masuk", karena langsung ke BoD)
-//   siap transfer  Finance
+//   siap transfer  Finance (berikut catatan Manager/HR dan BoD saat menyetujui)
 //   dibayar        pemohon, Pembukuan
 //   ditolak        pemohon
 //
@@ -58,7 +58,7 @@ function kabari_(token, id) {
   if (!user || !user.id) throw new Error('Login tidak berlaku');
   const batas = new Date(Date.now() - HARI_BERLAKU * 86400000).toISOString();
   // Token pemanggil dipakai, jadi yang terbaca hanya yang memang boleh ia lihat (RLS).
-  const baris = ambil_('/rest/v1/reimburse?select=id,nomor,status,dibayar_pada,nama_pemohon,email_pemohon,divisi_pemohon,kategori,tanggal,keperluan,rincian,total,riwayat:reimburse_riwayat(aksi)' +
+  const baris = ambil_('/rest/v1/reimburse?select=id,nomor,status,dibayar_pada,nama_pemohon,email_pemohon,divisi_pemohon,kategori,tanggal,keperluan,rincian,total,riwayat:reimburse_riwayat(id,aksi,aktor_nama,catatan)' +
     '&status=neq.dibatalkan&updated_at=gte.' + batas + '&id=in.(' + daftar.join(',') + ')', token) || [];
   if (!baris.length) return [];
   const batasBod = Number(ambil_('/rest/v1/rpc/hak_reimburse', token).batas_bod);
@@ -117,6 +117,13 @@ function tahap_(r, wajibBod) {
   }[r.status];
 }
 
+// Catatan saat menyetujui, misalnya "nego sejuta pas": Finance perlu tahu sebelum transfer.
+function catatan_(r) {
+  if (r.status !== 'disetujui') return [];
+  return (r.riwayat || []).filter(function (h) { return h.catatan && (h.aksi === 'disetujui' || h.aksi === 'disetujui BoD'); })
+    .sort(function (a, b) { return a.id - b.id; });
+}
+
 function penerima_(atur, peran, tambahan) {
   const hasil = [];
   peran.map(function (p) { return atur[p]; }).concat(tambahan || '').forEach(function (isi) {
@@ -137,7 +144,8 @@ function kirim_(r, atur, wajibBod) {
   const ke = uji ? [Session.getEffectiveUser().getEmail()] : tujuan;
   if (MailApp.getRemainingDailyQuota() < ke.length) throw new Error('Kuota email harian habis');
 
-  const baris = [
+  const pesanan = catatan_(r);
+  const baris = pesanan.map(function (h) { return ['Catatan ' + (h.aksi === 'disetujui BoD' ? 'BoD' : 'Manager/HR'), h.catatan + '\n(' + h.aktor_nama + ')']; }).concat([
     ['Nomor', r.nomor],
     ['Pemohon', r.nama_pemohon + (r.divisi_pemohon ? ' (' + r.divisi_pemohon + ')' : '')],
     ['Kategori', KATEGORI[r.kategori] || r.kategori],
@@ -145,16 +153,17 @@ function kirim_(r, atur, wajibBod) {
     ['Keperluan', r.keperluan],
     ['Rincian', r.rincian.map(function (x) { return x.deskripsi + ': ' + rupiah_(x.nominal); }).join('\n')],
     ['Total', rupiah_(r.total)]
-  ];
+  ]);
   const url = /^https:\/\//.test(atur.URL_HRIS || '') ? atur.URL_HRIS.replace(/\/+$/, '') + '/reimburse.html' : '';
-  const pembuka = t.pesan;
+  const judul = t.judul + (pesanan.length ? ' (ada catatan)' : '');
+  const pembuka = (pesanan.length ? 'Ada catatan dari yang menyetujui. Baca dulu sebelum transfer. ' : '') + t.pesan;
   const catatan = 'Bukti dan nomor rekening hanya bisa dilihat di HRIS. Email ini hanya pemberitahuan.';
   const ujian = uji ? 'Mode uji. Aslinya untuk: ' + tujuan.join(', ') : '';
 
   MailApp.sendEmail({
     to: ke.join(','),
     name: 'HRIS KMA',
-    subject: ((uji ? '[UJI] ' : '') + '[' + r.nomor + '] ' + t.judul + ': ' + r.nama_pemohon + ', ' + rupiah_(r.total)).replace(/\s+/g, ' ').slice(0, 200),
+    subject: ((uji ? '[UJI] ' : '') + '[' + r.nomor + '] ' + judul + ': ' + r.nama_pemohon + ', ' + rupiah_(r.total)).replace(/\s+/g, ' ').slice(0, 200),
     body: (ujian ? ujian + '\n\n' : '') + pembuka + '\n\n' +
       baris.map(function (b) { return b[0] + ': ' + b[1]; }).join('\n') + '\n\n' + (url ? 'Buka di HRIS: ' + url + '\n\n' : '') + catatan,
     htmlBody: '<div style="font:15px/1.6 Arial,sans-serif;color:#0f172a;max-width:560px">' +

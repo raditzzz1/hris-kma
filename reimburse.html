@@ -138,6 +138,7 @@
     .pesan:empty { display:none; }
     .pesan.ok    { background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; }
     .pesan.galat { background:#fef2f2; border:1px solid #fecaca; color:#991b1b; }
+    .pesan.perhatian { background:#fffbeb; border:1px solid #fcd34d; color:#78350f; margin:0 0 .9rem; white-space:pre-wrap; overflow-wrap:anywhere; }
     .rinci { display:grid; grid-template-columns:130px 1fr; gap:.55rem 1rem; font-size:.875rem; }
     .rinci dt { color:var(--muted); font-weight:600; }
     .rinci dd { white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -284,6 +285,7 @@
           <input class="inp inp-full" id="berkasBayar" type="file" accept="image/jpeg,image/png,application/pdf" multiple>
           <p class="ket">Screenshot atau PDF. Boleh lebih dari satu, maksimal 5 MB per berkas. Pemohon bisa melihatnya.</p>
           <ul class="berkas" id="daftarBayar"></ul></div>
+        <div class="pesan perhatian" id="catatanSetuju" role="status"></div>
         <div class="aksi" id="tombolAksi"></div>
       </div>
       <div class="pesan galat" id="pesanAksi" role="alert"></div>
@@ -657,12 +659,21 @@ async function bukaDetail(id) {
   el('labelCatatan').textContent = aksi.includes('batal_bayar') ? 'Alasan *' : 'Catatan untuk pemohon (wajib bila menolak)'
   el('tombolAksi').innerHTML = aksi.map(a => `<button type="button" class="${AKSI[a].kelas}" data-aksi="${a}">${AKSI[a].label}</button>`).join('')
   tampilTransfer(r, [])
+  el('catatanSetuju').textContent = ''
   el('modalDetail').classList.add('open')
 
   const { data, error } = await sb.from('reimburse_riwayat').select('waktu,aktor_nama,aksi,catatan,lampiran').eq('reimburse_id', id).order('id')
   if (dibuka !== r) return               // sudah pindah ke pengajuan lain
-  if (error) { el('riwayat').textContent = 'Riwayat gagal dimuat.'; return }
+  if (error) {
+    el('riwayat').textContent = 'Riwayat gagal dimuat.'
+    if (aksi.includes('bayar')) el('catatanSetuju').textContent = 'Catatan persetujuan gagal dimuat. Tutup lalu buka lagi sebelum transfer.'
+    return
+  }
   tampilTransfer(r, data)
+  // Catatan saat menyetujui bisa mengubah jumlah transfer, jadi harus terbaca sebelum membayar.
+  const pesanan = data.filter(h => h.catatan && ['disetujui', 'disetujui BoD'].includes(h.aksi))
+  if (aksi.includes('bayar') && pesanan.length) el('catatanSetuju').textContent = 'Ada catatan. Baca dulu sebelum transfer.\n' +
+    pesanan.map(h => `${h.aksi === 'disetujui BoD' ? 'BoD' : 'Manager/HR'} (${h.aktor_nama}): “${h.catatan}”`).join('\n')
   el('riwayat').textContent = data.map(h =>
     new Date(h.waktu).toLocaleString('id-ID', { day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' }) +
     ' · ' + h.aksi + ' oleh ' + h.aktor_nama + (h.catatan ? '\n“' + h.catatan + '”' : '')).join('\n')
