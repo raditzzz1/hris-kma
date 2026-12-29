@@ -25,3 +25,7 @@ desktop.ini
 
 # Catatan internal antar-chat. JANGAN di-commit: isi repo ikut tayang di Netlify.
 catatan/
+
+# Skrip cadangan database + berkas kata sandi terenkripsi.
+# WAJIB tetap di sini: isinya menyangkut akses ke database yang dipakai karyawan.
+cadangan/

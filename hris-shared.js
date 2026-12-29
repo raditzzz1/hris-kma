@@ -473,6 +473,10 @@ function simpanProfilSidebar (userId, p) {
       id: userId, nama: p.nama_lengkap || '', role: p.role || '', foto: p.foto_url || ''
     }))
   } catch (e) { /* penyimpanan penuh/diblokir — bukan hal wajib, abaikan */ }
+  // Peran dari query segar. Menu disesuaikan di sini juga, bukan hanya di
+  // isiSidebarProfil, supaya kunjungan pertama — saat simpanan sesi masih
+  // kosong — tetap ikut tersesuaikan.
+  sesuaikanMenuPeran(p.role)
 }
 
 function ambilProfilSidebar (userId) {
@@ -512,5 +516,110 @@ function isiSidebarProfil (p) {
     elAv.innerHTML = p.foto
       ? '<img src="' + escHtml(p.foto) + '" alt="">'
       : escHtml((p.nama || '?').trim().split(/\s+/).slice(0, 2).map(function (s) { return s[0] }).join('').toUpperCase())
+  }
+  sesuaikanMenuPeran(p.role)
+}
+
+// ---- Menu yang tidak ditampilkan untuk peran tertentu -------------------
+//
+// BoD tidak absen, tidak mengajukan cuti, tidak digaji lewat HRIS, dan tidak
+// mengurus pelatihan. Keempat menu itu hanya jadi pengganggu baginya.
+//
+// Ditaruh di berkas bersama ini, BUKAN di tiap halaman, karena menu samping
+// ditulis ulang di 11 berkas HTML. Kalau diatur per halaman, cepat atau lambat
+// ada yang terlewat begitu menunya berubah.
+//
+// PENTING — ini merapikan tampilan, BUKAN pengaman. Orang yang mengetik
+// alamat halamannya langsung tetap sampai ke sana. Yang benar-benar menjaga
+// datanya adalah aturan RLS di database.
+var MENU_SEMBUNYI_PERAN = {
+  bod: ['absensi.html', 'cuti.html', 'payroll.html', 'pelatihan.html']
+}
+
+// Menu bawah di HP hanya memuat 5 tombol. Kalau 3 di antaranya sekadar
+// dihilangkan, yang tersisa cuma Home dan Menu — terlihat seperti rusak.
+// Jadi tombolnya DIGANTI isinya, bukan dibuang.
+var MENU_HP_GANTI_PERAN = {
+  bod: {
+    'absensi.html': { url: 'karyawan.html', label: 'Karyawan',
+      svg: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>' },
+    'cuti.html': { url: 'reimburse.html', label: 'Payment',
+      svg: '<rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>' },
+    'payroll.html': { url: 'tiket.html', label: 'Konten',
+      svg: '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2M13 17v2M13 11v2"/>' }
+  }
+}
+
+// Netlify MENGUBAH tautan saat menayangkan: href="absensi.html" di berkas
+// menjadi href='/absensi' di situs. Karena itu menu tidak boleh dicari dengan
+// [href="absensi.html"] — di situs tayang tidak akan ketemu, menunya gagal
+// disembunyikan, dan tidak ada pesan kesalahan apa pun yang muncul.
+// Jadi yang dibandingkan nama halamannya saja, tanpa garis miring dan .html.
+function namaHalaman (href) {
+  if (!href) return ''
+  var s = String(href).split('?')[0].split('#')[0]
+  return s.split('/').pop().replace(/\.html$/i, '').toLowerCase()
+}
+
+// Aman dipanggil berkali-kali: tiap halaman memanggilnya dua kali (sekali
+// dari simpanan sesi, sekali dari query segar).
+//
+// SEMUA perubahan di sini bisa dibatalkan, dan itu DISENGAJA. Simpanan sesi
+// bisa basi — kalau peran seseorang diubah HR sementara tabnya masih terbuka,
+// pemanggilan dari query segar harus bisa mengembalikan menunya. Yang
+// dikembalikan HANYA yang disembunyikan fungsi ini sendiri (ditandai
+// data-sembunyi-peran), jadi menu Administrasi yang memang sengaja
+// disembunyikan tiap halaman tidak ikut terbuka.
+function sesuaikanMenuPeran (role) {
+  if (!role) return
+  var sembunyi = MENU_SEMBUNYI_PERAN[role] || []
+  var ganti    = MENU_HP_GANTI_PERAN[role] || {}
+  var i, el, nama
+
+  // 1) Menu samping
+  var samping = document.querySelectorAll('.sidebar-nav .nav-item[href]')
+  for (i = 0; i < samping.length; i++) {
+    el = samping[i]
+    nama = namaHalaman(el.getAttribute('href')) + '.html'
+    if (sembunyi.indexOf(nama) !== -1) {
+      el.style.display = 'none'
+      el.setAttribute('data-sembunyi-peran', '1')
+    } else if (el.getAttribute('data-sembunyi-peran')) {
+      el.style.display = ''
+      el.removeAttribute('data-sembunyi-peran')
+    }
+  }
+
+  // 2) Menu bawah (HP). Bentuk aslinya disimpan dulu supaya bisa dipulihkan.
+  var bawah = document.querySelectorAll('.bottom-nav .bn-item[href]')
+  for (i = 0; i < bawah.length; i++) {
+    el = bawah[i]
+    var asliHref = el.getAttribute('data-asli-href') || el.getAttribute('href')
+    var g = ganti[namaHalaman(asliHref) + '.html']
+    if (g) {
+      if (!el.getAttribute('data-asli-href')) {
+        el.setAttribute('data-asli-href', el.getAttribute('href'))
+        el.setAttribute('data-asli-isi', el.innerHTML)
+      }
+      el.setAttribute('href', g.url)
+      var ikon = el.querySelector('.bn-icon')
+      var teks = el.querySelector('.bn-label')
+      if (ikon) ikon.innerHTML = '<svg class="ic" viewBox="0 0 24 24" style="width:1.3rem;height:1.3rem;">' + g.svg + '</svg>'
+      if (teks) teks.textContent = g.label
+    } else if (el.getAttribute('data-asli-href')) {
+      el.setAttribute('href', el.getAttribute('data-asli-href'))
+      el.innerHTML = el.getAttribute('data-asli-isi')
+      el.removeAttribute('data-asli-href')
+      el.removeAttribute('data-asli-isi')
+    }
+  }
+
+  // 3) Sorotan "halaman yang sedang dibuka" dipasang saat halaman dimuat,
+  //    sebelum tombolnya ditukar — jadi dipasang ulang di sini.
+  var kini = namaHalaman(location.pathname) || 'dashboard'
+  var tombol = document.querySelectorAll('.bottom-nav .bn-item[href]')
+  for (i = 0; i < tombol.length; i++) {
+    if (namaHalaman(tombol[i].getAttribute('href')) === kini) tombol[i].classList.add('active')
+    else tombol[i].classList.remove('active')
   }
 }
