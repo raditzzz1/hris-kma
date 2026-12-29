@@ -580,8 +580,10 @@ async function kabariSkrip(api, simpanan, hari, pilih, tahap = r => r.status + '
 const petugas = () => hak.setuju || hak.bayar || hak.bod
 const wajibBod = r => Number(r.total) >= hak.batas_bod
 const milikSaya = r => r.karyawan_id === profil.id
-// Milik sendiri tidak masuk antrean: harus diputuskan petugas lain.
-const perluProses = r => !milikSaya(r) && ((r.status === 'menunggu' && hak.setuju) || (r.status === 'disetujui' && hak.bayar) ||
+// Milik sendiri diputuskan petugas lain. Pengecualian: Finance mencatat pembayaran
+// miliknya sendiri, karena saat itu Manager/HR dan BoD sudah menyetujui.
+const bayarSendiri = r => milikSaya(r) && profil.role === 'finance' && r.status === 'disetujui'
+const perluProses = r => bayarSendiri(r) || !milikSaya(r) && ((r.status === 'menunggu' && hak.setuju) || (r.status === 'disetujui' && hak.bayar) ||
   (r.status === 'menunggu_bod' && hak.bod && !r.penolak_bod.includes(profil.id)))
 
 async function muat() {
@@ -674,6 +676,8 @@ el('baris').addEventListener('click', e => { const b = e.target.closest('[data-d
 // ---- Detail & tindakan ----
 function aksiBoleh(r) {
   // Pengajuan Manager langsung ke BoD, jadi baginya "menunggu BoD" masih tahap awal.
+  if (bayarSendiri(r)) return ['bayar']
+  if (milikSaya(r) && profil.role === 'finance' && r.status === 'dibayar') return ['batal_bayar']
   if (milikSaya(r)) return r.status === 'menunggu' || (r.status === 'menunggu_bod' && profil.role === 'manager') ? ['batal'] : []
   const veto = hak.bod && !wajibBod(r)   // di bawah batas, BoD hanya bisa menolak
   if (r.status === 'menunggu')  return hak.setuju ? ['setuju', 'tolak'] : veto ? ['tolak'] : []
@@ -699,7 +703,7 @@ async function bukaDetail(id) {
 
   const aksi = aksiBoleh(r), sendiri = milikSaya(r)
   el('blokAksi').hidden = !aksi.length
-  el('blokCatatan').hidden = sendiri
+  el('blokCatatan').hidden = sendiri && !aksi.includes('batal_bayar')   // membatalkan pembayaran wajib beralasan
   el('blokTransfer').hidden = !aksi.includes('bayar')
   buktiBayar.kosongkan()
   el('catatan').value = ''; el('pesanAksi').textContent = ''

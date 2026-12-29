@@ -689,12 +689,14 @@ function renderQuickLinks (isAdmin) {
 // Angka di tombol Request Payment: pengajuan yang menunggu diputuskan atau dibayar.
 // Manager melihat yang menunggu persetujuan, Finance yang siap ditransfer, BoD
 // yang menunggu BoD, HR dua yang pertama. Miliknya sendiri tidak dihitung karena harus diputuskan
-// petugas lain. Gagal memuat = tanpa angka, dashboard tetap jalan.
+// petugas lain, kecuali Finance: ia juga membayar miliknya sendiri. Gagal memuat = tanpa angka, dashboard tetap jalan.
 async function tandaiReimburse (karyw) {
   const status = { hr_admin: ['menunggu', 'disetujui'], manager: ['menunggu'], finance: ['disetujui'], bod: ['menunggu_bod'] }[karyw.role]
   if (!status) return
-  const { count } = await sb.from('reimburse').select('id', { count: 'exact', head: true })
-    .in('status', status).neq('karyawan_id', karyw.id).not('penolak_bod', 'cs', `{${karyw.id}}`)
+  let q = sb.from('reimburse').select('id', { count: 'exact', head: true })
+    .in('status', status).not('penolak_bod', 'cs', `{${karyw.id}}`)
+  if (karyw.role !== 'finance') q = q.neq('karyawan_id', karyw.id)
+  const { count } = await q
   const tombol = document.getElementById('qlReimburse')
   if (count && tombol) tombol.insertAdjacentHTML('beforeend', `<span class="ql-angka" title="Perlu diproses">${count}</span>`)
 }
