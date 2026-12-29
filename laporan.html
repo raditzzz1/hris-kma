@@ -780,7 +780,7 @@ function exportExcel () {
 
 // ---- Events ----
 document.getElementById('btnLogout').addEventListener('click', async () => {
-  hapusProfilSidebar(); await sb.auth.signOut(); window.location.href = 'index.html'
+  hapusProfilSidebar(); await sb.auth.signOut({ scope:'local' }); window.location.href = 'index.html'
 })
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)))
 document.getElementById('btnTerapkan').addEventListener('click', () => switchTab(activeTab))

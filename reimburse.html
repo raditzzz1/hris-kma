@@ -328,7 +328,7 @@ let idKirim = crypto.randomUUID()   // sama selama kiriman diulang, supaya tak k
 
 const rp = n => 'Rp ' + Number(n || 0).toLocaleString('id-ID')
 const angka = s => Number(String(s).replace(/\D/g, ''))
-async function logout() { hapusProfilSidebar(); await sb.auth.signOut(); window.location.href='index.html' }
+async function logout() { hapusProfilSidebar(); await sb.auth.signOut({ scope:'local' }); window.location.href='index.html' }
 function cm(id) { el(id).classList.remove('open') }
 function toast(msg) { const t = el('toast'); t.textContent = msg; t.className = 'success'; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 4000) }
 
@@ -539,8 +539,8 @@ const kabariEmail = () => kabariSkrip(EMAIL_API, KUNCI_KABAR, 7, r => r.status !
 // Bukti disalin ke Drive saat diajukan, lalu bukti transfernya saat dibayar.
 const salinKeDrive = () => kabariSkrip(DRIVE_API, 'hris.reimburse.disalin', 60, () => true, r => r.dibayar_pada || '')
 // Memanggil Apps Script untuk pengajuan yang tahapnya belum pernah dikerjakan dari
-// browser ini. Yang gagal tidak ditandai, jadi dicoba lagi saat halaman dibuka.
-async function kabariSkrip(api, simpanan, hari, pilih, tahap = r => r.status + ':' + (r.dibayar_pada || '')) {
+// browser ini. Yang gagal dicoba lagi tiap 20 detik (dua kali), lalu saat halaman dibuka.
+async function kabariSkrip(api, simpanan, hari, pilih, tahap = r => r.status + ':' + (r.dibayar_pada || ''), sisa = 2) {
   if (!api) return
   let sudah = []
   try { sudah = JSON.parse(localStorage.getItem(simpanan)) || [] } catch (e) {}
@@ -549,12 +549,15 @@ async function kabariSkrip(api, simpanan, hari, pilih, tahap = r => r.status + '
   const baru = semua.filter(r => pilih(r) && new Date(r.updated_at) > batas && !sudah.includes(kunci(r))).slice(0, 20)
   const id = baru.map(r => r.id)
   if (!id.length) return
+  let beres = false
   try {
     const { data:{ session } } = await sb.auth.getSession()
     // Tanpa header Content-Type khusus: Apps Script tidak melayani preflight.
     const h = await (await fetch(api, { method:'POST', body: JSON.stringify({ token: session.access_token, id }) })).json()
+    beres = h.ok && baru.every(r => h.terkirim.includes(r.id))
     if (h.ok) localStorage.setItem(simpanan, JSON.stringify([...sudah, ...baru.filter(r => h.terkirim.includes(r.id)).map(kunci)].slice(-300)))
   } catch (e) { console.warn('Apps Script request payment belum berhasil:', e) }
+  if (!beres && sisa) setTimeout(() => kabariSkrip(api, simpanan, hari, pilih, tahap, sisa - 1), 20000)
 }
 
 // ---- Daftar ----

@@ -535,7 +535,7 @@ async function init () {
 init()
 
 document.getElementById('btnLogout').addEventListener('click', async function () {
-  hapusProfilSidebar(); await sb.auth.signOut(); window.location.href = 'index.html'
+  hapusProfilSidebar(); await sb.auth.signOut({ scope:'local' }); window.location.href = 'index.html'
 })
 
 function toggleSidebar () { document.body.classList.toggle('nav-open') }

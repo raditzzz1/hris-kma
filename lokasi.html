@@ -287,7 +287,7 @@ function toast (msg, t='success') {
   el.textContent = msg; el.className = t; el.style.display = 'block'
   setTimeout(() => el.style.display = 'none', 4000)
 }
-async function logout () { hapusProfilSidebar(); await sb.auth.signOut(); window.location.href='index.html' }
+async function logout () { hapusProfilSidebar(); await sb.auth.signOut({ scope:'local' }); window.location.href='index.html' }
 
 // ====== INISIALISASI PETA ======
 function initMap (lat=-6.2, lng=106.816) {

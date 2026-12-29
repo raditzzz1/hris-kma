@@ -337,7 +337,7 @@ const UKURAN = {
 let profil = null, daftarPic = [], tiket = [], tabAktif = 'form', tiketDibuka = null
 let kunciKirim = crypto.randomUUID()   // sama selama kiriman diulang, supaya tiket tak kembar
 
-async function logout() { hapusProfilSidebar(); await sb.auth.signOut(); window.location.href='index.html' }
+async function logout() { hapusProfilSidebar(); await sb.auth.signOut({ scope:'local' }); window.location.href='index.html' }
 function cm(id) { el(id).classList.remove('open') }
 
 // ---- Sambungan ke Apps Script ----

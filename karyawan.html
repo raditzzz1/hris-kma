@@ -999,7 +999,7 @@ function toast (msg, type = 'success') {
 }
 
 function comingSoon () { toast('Modul ini sedang dalam pengembangan', 'error'); return false; }
-async function logout () { hapusProfilSidebar(); await sb.auth.signOut(); window.location.href = 'index.html'; }
+async function logout () { hapusProfilSidebar(); await sb.auth.signOut({ scope:'local' }); window.location.href = 'index.html'; }
 
 function getInitial (name) { return name ? name.charAt(0).toUpperCase() : '?' }
 

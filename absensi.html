@@ -686,7 +686,7 @@ function toast (msg, t='success') {
   setTimeout(() => el.style.display = 'none', 4000)
 }
 function cs () { toast('Modul ini sedang dalam pengembangan','error'); return false }
-async function logout () { hapusProfilSidebar(); await sb.auth.signOut(); window.location.href='index.html' }
+async function logout () { hapusProfilSidebar(); await sb.auth.signOut({ scope:'local' }); window.location.href='index.html' }
 function fmt (ts) {
   if (!ts) return '--:--'
   const d = new Date(ts)
