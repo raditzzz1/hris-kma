@@ -42,11 +42,11 @@ async function buatExcelReimburse (daftar, info) {
     ws.getRow(1).height = 22
 
     const kepala = ws.getRow(AWAL)
-    kepala.values = kolom.map(k => k[0]); kepala.height = 30
+    kepala.values = kolom.map(k => k[2] === 'tanggal' ? k[0].replace(' ', '\n') : k[0]); kepala.height = 30
     kepala.eachCell((c, i) => {
-      c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.border = KOTAK
+      c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.border = KOTAK   // jarak kanan kolom uang = tempat tanda panah
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BIRU } }
-      c.alignment = { indent: ['tengah', 'tanggal'].includes(kolom[i - 1][2]) ? 0 : 1, vertical: 'middle', horizontal: kolom[i - 1][2] === 'uang' ? 'right' : ['tengah', 'tanggal'].includes(kolom[i - 1][2]) ? 'center' : 'left', wrapText: true }
+      c.alignment = { indent: { uang: 3, tengah: 0, tanggal: 0 }[kolom[i - 1][2]] ?? 1, vertical: 'middle', horizontal: kolom[i - 1][2] === 'uang' ? 'right' : ['tengah', 'tanggal'].includes(kolom[i - 1][2]) ? 'center' : 'left', wrapText: true }
     })
     baris.forEach((b, n) => {
       const r = ws.addRow(b.isi)
@@ -63,17 +63,32 @@ async function buatExcelReimburse (daftar, info) {
     })
     const akhir = AWAL + baris.length, iU = kolom.findIndex(k => k[2] === 'uang') + 1, iS = kolom.findIndex(k => k[2] === 'status') + 1
     const hrf = i => ws.getColumn(i).letter, U = `${hrf(iU)}${AWAL + 1}:${hrf(iU)}${akhir}`, S = `${hrf(iS)}${AWAL + 1}:${hrf(iS)}${akhir}`
-    // Aturannya sama dengan total di layar: yang ditolak/dibatalkan tidak dijumlahkan.
-    const hitung = baris.filter(b => info.semuaDihitung || !GUGUR.includes(b.status)).reduce((a, b) => a + b.isi[iU - 1], 0)
-    const total = ws.getRow(akhir + 1)
+    // Aturannya sama dengan total di layar: yang ditolak/dibatalkan tidak dijumlahkan,
+    // kecuali hanya itu yang tampil. SUBTOTAL(1xx) + OFFSET menilai baris satu per satu,
+    // jadi totalnya ikut berubah saat disaring lewat tanda panah di Excel.
+    const tampil = (kode, i) => `SUBTOTAL(${kode},OFFSET(${hrf(i)}${AWAL + 1},ROW(${S})-${AWAL + 1},0))`
+    const sah = `(${S}<>"${info.status.ditolak}")*(${S}<>"${info.status.dibatalkan}")`
+    const nSah = `SUMPRODUCT(${tampil(103, iS)},${sah})`
+    const adaSah = baris.some(b => !GUGUR.includes(b.status))
+    const hitung = baris.filter(b => info.semuaDihitung || !adaSah || !GUGUR.includes(b.status)).reduce((a, b) => a + b.isi[iU - 1], 0)
+    // Baris kosong tipis: tanpa ini Excel menganggap TOTAL sebagai data dan
+    // menyembunyikannya saat disaring.
+    ws.getRow(akhir + 1).height = 4
+    const total = ws.getRow(akhir + 2)
     for (let i = 1; i <= kolom.length; i++) {
       const c = total.getCell(i)
       c.border = { ...KOTAK, top: { style: 'medium', color: { argb: BIRU } } }; c.font = { bold: true }
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE3ECF8' } }; c.alignment = { vertical: 'middle', horizontal: 'left', indent: i === 1 ? 1 : 0 }
     }
     total.height = 22
-    total.getCell(1).value = 'TOTAL' + (!info.semuaDihitung && baris.some(b => GUGUR.includes(b.status)) ? ' (tanpa yang ditolak dan dibatalkan)' : '')
-    total.getCell(iU).value = { formula: info.semuaDihitung ? `SUM(${U})` : `SUMIFS(${U},${S},"<>${info.status.ditolak}",${S},"<>${info.status.dibatalkan}")`, result: hitung }
+    const TANPA = 'TOTAL (tanpa yang ditolak dan dibatalkan)'
+    total.getCell(1).value = info.semuaDihitung ? 'TOTAL' : {
+      formula: `IF(AND(${nSah}>0,SUBTOTAL(103,${S})>${nSah}),"${TANPA}","TOTAL")`,
+      result: baris.some(b => GUGUR.includes(b.status)) && baris.some(b => !GUGUR.includes(b.status)) ? TANPA : 'TOTAL'
+    }
+    total.getCell(iU).value = {
+      formula: info.semuaDihitung ? `SUBTOTAL(109,${U})` : `IF(${nSah}=0,SUBTOTAL(109,${U}),SUMPRODUCT(${tampil(109, iU)},${sah}))`, result: hitung
+    }
     total.getCell(iU).numFmt = '#,##0'; total.getCell(iU).alignment = { vertical: 'middle', horizontal: 'right', indent: 1 }
     ws.autoFilter = { from: { row: AWAL, column: 1 }, to: { row: akhir, column: kolom.length } }
   }
@@ -95,7 +110,7 @@ async function buatExcelReimburse (daftar, info) {
   ] }))))
   lembar('Rekening Tujuan', 'Request Payment: rekening tujuan', [
     ['Nomor', 16, 'teks'], ['Pemohon', 27, 'teks'], ['Bank', 18, 'teks'], ['Nomor rekening', 24, 'rekening'], ['Nama pemilik', 32, 'teks'],
-    ['Nominal transfer (Rp)', 22, 'uang'], ['Status', 25, 'status'], ['Tanggal dibayar', 13, 'tanggal']
+    ['Nominal transfer (Rp)', 25, 'uang'], ['Status', 25, 'status'], ['Tanggal dibayar', 13, 'tanggal']
   ], daftar.flatMap(r => r.rekening.map(x => ({ status: r.status, isi: [
     r.nomor, r.nama_pemohon, x.bank, x.no_rekening, x.nama_rekening, Number(x.nominal), sts(r), r.dibayar_pada ? tgl(info.tanggal(r.dibayar_pada)) : null
   ] }))))
