@@ -615,7 +615,8 @@ el('baris').addEventListener('click', e => { const b = e.target.closest('[data-d
 
 // ---- Detail & tindakan ----
 function aksiBoleh(r) {
-  if (milikSaya(r)) return r.status === 'menunggu' ? ['batal'] : []
+  // Pengajuan Manager langsung ke BoD, jadi baginya "menunggu BoD" masih tahap awal.
+  if (milikSaya(r)) return r.status === 'menunggu' || (r.status === 'menunggu_bod' && profil.role === 'manager') ? ['batal'] : []
   const veto = hak.bod && !wajibBod(r)   // di bawah batas, BoD hanya bisa menolak
   if (r.status === 'menunggu')  return hak.setuju ? ['setuju', 'tolak'] : veto ? ['tolak'] : []
   if (r.status === 'menunggu_bod') return hak.bod ? ['setuju', ...(r.penolak_bod.includes(profil.id) ? [] : ['tolak'])] : hak.setuju ? ['tolak'] : []

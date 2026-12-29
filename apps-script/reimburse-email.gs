@@ -6,7 +6,7 @@
 //
 // TAHAP            PENERIMA
 //   masuk          Manager, BoD, HR, Finance, Pembukuan
-//   menunggu BoD   BoD
+//   menunggu BoD   BoD (pengajuan Manager: semua seperti "masuk", karena langsung ke BoD)
 //   siap transfer  Finance
 //   dibayar        pemohon, Pembukuan
 //   ditolak        pemohon
@@ -58,7 +58,7 @@ function kabari_(token, id) {
   if (!user || !user.id) throw new Error('Login tidak berlaku');
   const batas = new Date(Date.now() - HARI_BERLAKU * 86400000).toISOString();
   // Token pemanggil dipakai, jadi yang terbaca hanya yang memang boleh ia lihat (RLS).
-  const baris = ambil_('/rest/v1/reimburse?select=id,nomor,status,dibayar_pada,nama_pemohon,email_pemohon,divisi_pemohon,kategori,tanggal,keperluan,rincian,total' +
+  const baris = ambil_('/rest/v1/reimburse?select=id,nomor,status,dibayar_pada,nama_pemohon,email_pemohon,divisi_pemohon,kategori,tanggal,keperluan,rincian,total,riwayat:reimburse_riwayat(aksi)' +
     '&status=neq.dibatalkan&updated_at=gte.' + batas + '&id=in.(' + daftar.join(',') + ')', token) || [];
   if (!baris.length) return [];
   const batasBod = Number(ambil_('/rest/v1/rpc/hak_reimburse', token).batas_bod);
@@ -103,6 +103,10 @@ function bersihkan_(props, atur) {
 
 // Isi & penerima menurut tahap. `wajibBod`: nominalnya mencapai batas BoD.
 function tahap_(r, wajibBod) {
+  // Belum ada yang menyetujui tetapi sudah menunggu BoD = pengajuan Manager sendiri.
+  if (r.status === 'menunggu_bod' && r.riwayat && !r.riwayat.some(function (h) { return h.aksi === 'disetujui'; })) {
+    return { ke: PERAN, judul: 'Request Payment baru, perlu persetujuan BoD', pesan: 'Pengajuan ini dibuat oleh Manager, jadi langsung menunggu persetujuan BoD tanpa lewat HR. Satu persetujuan BoD sudah cukup.' };
+  }
   return {
     menunggu: { ke: PERAN, judul: 'Request Payment baru', pesan: 'Ada pengajuan pembayaran baru yang menunggu keputusan Manager atau HR.' +
       (wajibBod ? ' Setelah itu perlu persetujuan BoD.' : ' Persetujuan BoD tidak diperlukan, tetapi BoD bisa menolaknya sebelum dibayar.') },
