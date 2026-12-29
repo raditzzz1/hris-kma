@@ -268,6 +268,7 @@
         <select class="inp inp-sm" id="saringKat" aria-label="Kategori"></select>
         <select class="inp inp-sm" id="saring" aria-label="Status"></select>
         <button class="btn-secondary" id="btnMuat" type="button">Muat ulang</button>
+        <button class="btn-secondary" id="btnExcel" type="button">Unduh Excel</button>
       </div>
       <p class="kecil" id="ringkas" style="margin-bottom:.6rem;"></p>
       <div class="card"><div class="tbl-wrap"><table>
@@ -593,11 +594,12 @@ async function muat() {
     if (data.length < 1000) break
   }
   el('btnMuat').disabled = false
-  if (galat) { el('baris').innerHTML = '<tr class="empty-row"><td colspan="6">Data gagal dimuat. Tekan Muat ulang.</td></tr>'; return }
+  if (galat) { el('baris').innerHTML = '<tr class="empty-row"><td colspan="6">Data gagal dimuat. Tekan Muat ulang.</td></tr>'; return false }
   semua = hasil
   isiRekeningTerakhir(); isiSaringan()
   gambarTab(); gambarDaftar()
   kabariEmail(); salinKeDrive()   // tidak ditunggu: pengajuannya sudah aman tersimpan
+  return true
 }
 function gambarTab() {
   const n = semua.filter(perluProses).length
@@ -607,6 +609,7 @@ function gambarTab() {
   el('panelForm').hidden = tabAktif !== 'form'
   el('panelDaftar').hidden = tabAktif === 'form'
   el('saring').hidden = el('saringKat').hidden = el('saringBulan').hidden = tabAktif === 'proses'
+  el('btnExcel').hidden = tabAktif !== 'semua'
   el('saringDiv').hidden = tabAktif !== 'semua'   // pengajuan sendiri divisinya sama semua
 }
 el('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tabAktif = b.dataset.tab; halaman = 1; gambarTab(); gambarDaftar() } })
@@ -629,14 +632,19 @@ function isiSaringan() {
 }
 const PER_HALAMAN = 20
 let halaman = 1
-function gambarDaftar() {
-  if (tabAktif === 'form') return
+// Isi tab yang sedang dibuka sesudah disaring; dipakai layar dan unduhan Excel.
+function daftarTersaring() {
   const q = el('cari').value.trim().toLowerCase(), pakai = id => el(id).hidden ? '' : el(id).value
   const s = pakai('saring'), k = pakai('saringKat'), bln = pakai('saringBulan'), dv = pakai('saringDiv')
   const lihat = semua.filter(tabAktif === 'proses' ? perluProses : tabAktif === 'saya' ? milikSaya : () => true)
     .filter(r => (!s || r.status === s) && (!k || r.kategori === k) && (!bln || bulanAju(r) === bln) && (!dv || divisiAju(r) === dv))
     .filter(r => !q || [r.nomor, r.nama_pemohon, r.divisi_pemohon, r.keperluan].join(' ').toLowerCase().includes(q))
   if (tabAktif === 'proses') lihat.reverse()   // yang paling lama menunggu di atas
+  return { lihat, s, disaring: !!(q || s || k || bln || dv) }
+}
+function gambarDaftar() {
+  if (tabAktif === 'form') return
+  const { lihat, s, disaring } = daftarTersaring()
   // Yang ditolak/dibatalkan bukan uang keluar, jadi tidak dijumlahkan (kecuali memang sedang disaring).
   const gugur = s ? [] : lihat.filter(r => ['ditolak', 'dibatalkan'].includes(r.status))
   el('ringkas').textContent = lihat.length ? `${lihat.length} pengajuan, total ${rp(lihat.filter(r => !gugur.includes(r)).reduce((a, r) => a + Number(r.total), 0))}` +
@@ -657,7 +665,7 @@ function gambarDaftar() {
       <td><div>${lencana(r.status)}${r.bukti.length ? '' : '<div style="margin-top:.3rem">' + TANPA_BUKTI + '</div>'}</div></td>
       <td><button class="btn-sm" type="button" data-detail="${escHtml(r.id)}">Lihat</button></td>
     </tr>`).join('')
-    : `<tr class="empty-row"><td colspan="6">${q || s || k || bln || dv ? 'Tidak ada pengajuan yang cocok.' : tabAktif === 'proses' ? 'Tidak ada yang perlu diproses.' : 'Belum ada pengajuan.'}</td></tr>`
+    : `<tr class="empty-row"><td colspan="6">${disaring ? 'Tidak ada pengajuan yang cocok.' : tabAktif === 'proses' ? 'Tidak ada yang perlu diproses.' : 'Belum ada pengajuan.'}</td></tr>`
 }
 el('baris').addEventListener('click', e => { const b = e.target.closest('[data-detail]'); if (b) bukaDetail(b.dataset.detail) })
 
@@ -774,6 +782,33 @@ el('halaman').addEventListener('click', e => {
   window.scrollTo({ top: 0 })
 })
 el('btnMuat').addEventListener('click', muat)
+el('btnExcel').addEventListener('click', async function () {
+  this.disabled = true; this.textContent = 'Menyiapkan…'
+  try {
+    if (!await muat()) throw new Error('Data gagal dimuat. Coba lagi.')   // supaya isinya yang terbaru
+    const { lihat, s } = daftarTersaring()
+    if (!lihat.length) throw new Error('Tidak ada pengajuan untuk diunduh.')
+    if (typeof buatExcelReimburse === 'undefined') await new Promise((ok, gagal) => {
+      const x = document.createElement('script')
+      x.src = 'reimburse-excel.js'; x.onload = ok; x.onerror = () => { x.remove(); gagal(new Error('Gagal menyiapkan Excel. Coba lagi.')) }
+      document.head.appendChild(x)
+    })
+    await muatPustakaExcel()
+    const pilihan = ['saringBulan', 'saringDiv', 'saringKat', 'saring'].filter(i => el(i).value).map(i => el(i).selectedOptions[0].textContent)
+    const cari = el('cari').value.trim()
+    if (cari) pilihan.push('pencarian "' + cari + '"')
+    const berkas = await buatExcelReimburse(lihat, {
+      saringan: pilihan.join(', ') || 'semua pengajuan', semuaDihitung: !!s, kategori: KATEGORI, status: STATUS, tanggal: t => tanggalLokal(new Date(t)),
+      waktu: new Date().toLocaleString('id-ID', { day:'numeric', month:'long', year:'numeric', hour:'2-digit', minute:'2-digit' })
+    })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(berkas); a.download = `Request Payment ${tanggalLokal()}.xlsx`
+    document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+    toast(lihat.length + ' pengajuan diunduh ke Excel')
+  } catch (err) { alert(err.message) }
+  this.disabled = false; this.textContent = 'Unduh Excel'
+})
 document.addEventListener('keydown', e => { if (e.key === 'Escape') cm('modalDetail') })
 
 async function init() {
