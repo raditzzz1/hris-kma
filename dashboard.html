@@ -250,6 +250,13 @@
        satu kolom, jadi kartu ini memang SUDAH selebar layar hari ini dengan
        3 kolom -- jangan diubah. Ambang 1025px sengaja dipasangkan dengan
        @media (max-width: 1024px) di bawah. */
+    /* Sewaktu masih jadi anak .content-grid, jarak bawah kartu ini datang
+       dari `gap` milik grid, jadi kartunya sendiri tidak punya margin.
+       Setelah dipindah ke tingkat atas, margin itu harus dipasang sendiri
+       atau Perlu Perhatian menempel tanpa jarak. Samakan dengan blok lain
+       (banner, statsGrid, cardPengingat) yang semuanya 1.6rem.
+       Di luar media query: kartunya dipindah di semua lebar layar. */
+    #cardAksesCepat.lebar { margin-bottom: 1.6rem; }
     @media (min-width: 1025px) {
       #cardAksesCepat.lebar .quick-links { display: flex; flex-wrap: wrap; }
       #cardAksesCepat.lebar .quick-link  { flex: 0 0 170px; }
