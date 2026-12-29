@@ -145,6 +145,7 @@
     .rinci .rek { font-size:1.05rem; font-weight:700; user-select:all; }
     .angka { font-variant-numeric:tabular-nums; white-space:nowrap; font-weight:600; }
     .kecil { font-size:.75rem; color:var(--muted); }
+    @media (max-width:768px) { .filter-bar select { flex:1 1 40%; min-width:0; } }
     .halaman { display:flex; align-items:center; justify-content:center; gap:.75rem; white-space:nowrap; margin-top:1rem; font-size:.82rem; color:var(--muted); }
     .halaman button:disabled { opacity:.45; pointer-events:none; }
     .aksi { display:flex; gap:.6rem; flex-wrap:wrap; }
@@ -262,6 +263,8 @@
     <section id="panelDaftar" hidden>
       <div class="filter-bar">
         <input class="inp inp-sm" id="cari" type="search" placeholder="Cari nomor, nama, atau keperluan" aria-label="Cari pengajuan" style="flex:1;min-width:200px;">
+        <select class="inp inp-sm" id="saringBulan" aria-label="Bulan pengajuan"></select>
+        <select class="inp inp-sm" id="saringDiv" aria-label="Divisi pemohon"></select>
         <select class="inp inp-sm" id="saringKat" aria-label="Kategori"></select>
         <select class="inp inp-sm" id="saring" aria-label="Status"></select>
         <button class="btn-secondary" id="btnMuat" type="button">Muat ulang</button>
@@ -592,7 +595,7 @@ async function muat() {
   el('btnMuat').disabled = false
   if (galat) { el('baris').innerHTML = '<tr class="empty-row"><td colspan="6">Data gagal dimuat. Tekan Muat ulang.</td></tr>'; return }
   semua = hasil
-  isiRekeningTerakhir()
+  isiRekeningTerakhir(); isiSaringan()
   gambarTab(); gambarDaftar()
   kabariEmail(); salinKeDrive()   // tidak ditunggu: pengajuannya sudah aman tersimpan
 }
@@ -603,20 +606,35 @@ function gambarTab() {
   el('tabs').innerHTML = daftar.map(t => `<button class="tab-btn${t[0] === tabAktif ? ' active' : ''}" role="tab" aria-selected="${t[0] === tabAktif}" data-tab="${t[0]}">${t[1]}${t[0] === 'proses' && n ? ` (${n})` : ''}</button>`).join('')
   el('panelForm').hidden = tabAktif !== 'form'
   el('panelDaftar').hidden = tabAktif === 'form'
-  el('saring').hidden = el('saringKat').hidden = tabAktif === 'proses'
+  el('saring').hidden = el('saringKat').hidden = el('saringBulan').hidden = tabAktif === 'proses'
+  el('saringDiv').hidden = tabAktif !== 'semua'   // pengajuan sendiri divisinya sama semua
 }
 el('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tabAktif = b.dataset.tab; halaman = 1; gambarTab(); gambarDaftar() } })
 
 const lencana = s => `<span class="badge ${STATUS[s] ? s : ''}">${escHtml(STATUS[s] || s)}</span>`
 const TANPA_BUKTI = '<span class="badge tanpa-bukti">Tanpa bukti</span>'
+// Bulan mengikuti tanggal pengajuan (yang tampil di bawah nomor), bukan tanggal transaksi.
+const bulanAju = r => tanggalLokal(new Date(r.created_at)).slice(0, 7)
+const divisiAju = r => r.divisi_pemohon || 'Tanpa divisi'
+// Pilihannya diambil dari pengajuan yang ada; yang sedang dipilih dipertahankan.
+function isiSaringan() {
+  const isi = (id, semuanya, nilai, label) => {
+    const lama = el(id).value
+    el(id).innerHTML = `<option value="">${semuanya}</option>` + nilai.map(v => `<option value="${escHtml(v)}">${escHtml(label(v))}</option>`).join('')
+    if (nilai.includes(lama)) el(id).value = lama
+  }
+  isi('saringBulan', 'Semua bulan', [...new Set(semua.map(bulanAju))].sort().reverse(),
+    v => new Date(v + '-01T00:00:00').toLocaleDateString('id-ID', { month:'long', year:'numeric' }))
+  isi('saringDiv', 'Semua divisi', [...new Set(semua.map(divisiAju))].sort((a, b) => a.localeCompare(b, 'id')), v => v)
+}
 const PER_HALAMAN = 20
 let halaman = 1
 function gambarDaftar() {
   if (tabAktif === 'form') return
-  const q = el('cari').value.trim().toLowerCase(), s = tabAktif === 'proses' ? '' : el('saring').value,
-    k = tabAktif === 'proses' ? '' : el('saringKat').value
+  const q = el('cari').value.trim().toLowerCase(), pakai = id => el(id).hidden ? '' : el(id).value
+  const s = pakai('saring'), k = pakai('saringKat'), bln = pakai('saringBulan'), dv = pakai('saringDiv')
   const lihat = semua.filter(tabAktif === 'proses' ? perluProses : tabAktif === 'saya' ? milikSaya : () => true)
-    .filter(r => (!s || r.status === s) && (!k || r.kategori === k))
+    .filter(r => (!s || r.status === s) && (!k || r.kategori === k) && (!bln || bulanAju(r) === bln) && (!dv || divisiAju(r) === dv))
     .filter(r => !q || [r.nomor, r.nama_pemohon, r.divisi_pemohon, r.keperluan].join(' ').toLowerCase().includes(q))
   if (tabAktif === 'proses') lihat.reverse()   // yang paling lama menunggu di atas
   // Yang ditolak/dibatalkan bukan uang keluar, jadi tidak dijumlahkan (kecuali memang sedang disaring).
@@ -639,7 +657,7 @@ function gambarDaftar() {
       <td><div>${lencana(r.status)}${r.bukti.length ? '' : '<div style="margin-top:.3rem">' + TANPA_BUKTI + '</div>'}</div></td>
       <td><button class="btn-sm" type="button" data-detail="${escHtml(r.id)}">Lihat</button></td>
     </tr>`).join('')
-    : `<tr class="empty-row"><td colspan="6">${q || s || k ? 'Tidak ada pengajuan yang cocok.' : tabAktif === 'proses' ? 'Tidak ada yang perlu diproses.' : 'Belum ada pengajuan.'}</td></tr>`
+    : `<tr class="empty-row"><td colspan="6">${q || s || k || bln || dv ? 'Tidak ada pengajuan yang cocok.' : tabAktif === 'proses' ? 'Tidak ada yang perlu diproses.' : 'Belum ada pengajuan.'}</td></tr>`
 }
 el('baris').addEventListener('click', e => { const b = e.target.closest('[data-detail]'); if (b) bukaDetail(b.dataset.detail) })
 
@@ -747,6 +765,8 @@ const saringUlang = () => { halaman = 1; gambarDaftar() }
 el('cari').addEventListener('input', saringUlang)
 el('saring').addEventListener('change', saringUlang)
 el('saringKat').addEventListener('change', saringUlang)
+el('saringBulan').addEventListener('change', saringUlang)
+el('saringDiv').addEventListener('change', saringUlang)
 el('halaman').addEventListener('click', e => {
   const b = e.target.closest('[data-geser]')
   if (!b) return
