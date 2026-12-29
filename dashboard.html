@@ -246,7 +246,11 @@
       transition: background 0.15s, transform 0.1s, border-color 0.15s; border: 1px solid transparent; color: var(--deep);
     }
     .quick-link { position: relative; }
-    .role-bod #statsGrid, .role-bod #cardAbsen, .role-bod #cardRekap, .role-bod #cardActivity { display: none !important; }
+    /* BoD tidak absen, tidak punya rekap pribadi, dan tidak perlu daftar
+       aktivitasnya sendiri. Tapi kartu statistik perusahaan JUSTRU
+       ditampilkan untuk BoD sejak fase31, jadi #statsGrid sengaja
+       dikeluarkan dari daftar ini. */
+    .role-bod #cardAbsen, .role-bod #cardRekap, .role-bod #cardActivity { display: none !important; }
     .ql-angka { position:absolute; top:.45rem; right:.45rem; min-width:20px; height:20px; padding:0 6px; border-radius:10px; background:#dc2626; color:#fff; font-size:.7rem; font-weight:700; display:grid; place-items:center; }
     .quick-link:hover { background: var(--pale); border-color: #bcdcff; transform: translateY(-2px); }
     .quick-link .ic { width: 1.5rem; height: 1.5rem; }
@@ -619,6 +623,10 @@ let currentKaryw  = null
 let absensiHariIni = null
 let izinLuarAktif = null   // izin absen luar DISETUJUI mencakup hari ini (atau null)
 let isAdmin = false
+// Peran pengguna yang sedang login. Dipakai tampilkanPengingat untuk tahu
+// halaman mana yang tak punya menu baginya, sehingga tombol "Buka" ke sana
+// tidak digambar.
+let peranSaya = ''
 
 // ---- Helpers ----
 function toast (msg, type = 'success') {
@@ -729,13 +737,40 @@ function renderStatsSayaHR () {
   wadah.style.display = ''
 }
 
-async function renderStatsHRAdmin () {
+// Satu-satunya tempat kartu statistik perusahaan digambar DAN dihitung.
+// Dipakai dua peran dengan sumber data berbeda: HR membaca tabel langsung,
+// BoD lewat fungsi database data_dashboard_bod (lihat sql/supabase-fase31.sql).
+//
+// JANGAN disalin ke tempat lain. Dashboard dan halaman Absensi pernah
+// berselisih angka justru karena aturannya ada di dua tempat.
+//
+// `sedangCuti` berupa fungsi (id) -> boolean, karena HR memegang Map hasil
+// ambilCutiTanggal sedangkan BoD memegang Set dari fungsi database.
+function renderKartuStatistik (aktif, absensiData, sedangCuti) {
   document.getElementById('statsGrid').innerHTML = `
     <div class="stat-card"><div class="stat-icon blue">${ic('users')}</div><div class="stat-info"><div class="stat-value" id="totalKaryw">—</div><div class="stat-label">Total Karyawan Aktif</div></div></div>
     <div class="stat-card"><div class="stat-icon green">${ic('check')}</div><div class="stat-info"><div class="stat-value" id="hadirToday">—</div><div class="stat-label">Hadir Hari Ini</div></div></div>
     <div class="stat-card"><div class="stat-icon yellow">${ic('clipboard')}</div><div class="stat-info"><div class="stat-value" id="izinToday">—</div><div class="stat-label">Izin / Cuti</div></div></div>
     <div class="stat-card" title="Karyawan aktif yang hari ini belum punya catatan absensi, termasuk yang ditandai tidak hadir"><div class="stat-icon red">${ic('xcircle')}</div><div class="stat-info"><div class="stat-value" id="alphaToday">—</div><div class="stat-label">Belum Absen</div></div></div>
   `
+  document.getElementById('totalKaryw').textContent = aktif.length || '—'
+  if (!absensiData) return
+
+  const sudahAbsen = new Set(absensiData.map(a => a.karyawan_id))
+  const hadir = absensiData.filter(a => ['hadir','terlambat','pulang_awal'].includes(a.status)).length
+  // Yang tercatat cuti di absensi + yang cutinya disetujui tapi belum ada
+  // barisnya. Kalau orangnya ternyata tetap masuk, barisnya yang menang.
+  const izin  = absensiData.filter(a => ['izin','cuti'].includes(a.status)).length
+              + aktif.filter(k => !sudahAbsen.has(k.id) && sedangCuti(k.id)).length
+  // Sisanya: belum absen sama sekali + yang ditandai tidak hadir. Keduanya
+  // disatukan supaya hadir + izin + belum selalu pas dengan total aktif.
+  const belum = Math.max(0, aktif.length - hadir - izin)
+  document.getElementById('hadirToday').textContent = hadir
+  document.getElementById('izinToday').textContent  = izin
+  document.getElementById('alphaToday').textContent = belum
+}
+
+async function renderStatsHRAdmin () {
   const today = tanggalLokal()
 
   // Daftar karyawan aktif diambil utuh (bukan sekadar count) karena angka
@@ -753,23 +788,46 @@ async function renderStatsHRAdmin () {
     sb.from('absensi').select('karyawan_id,status').eq('tanggal', today),
     ambilCutiTanggal(sb, today)
   ])
-  const aktif = karAktif || []
-  document.getElementById('totalKaryw').textContent = aktif.length || '—'
+  renderKartuStatistik(karAktif || [], absensiData, id => cutiMap.has(id))
+}
 
-  if (absensiData) {
-    const sudahAbsen = new Set(absensiData.map(a => a.karyawan_id))
-    const hadir = absensiData.filter(a => ['hadir','terlambat','pulang_awal'].includes(a.status)).length
-    // Yang tercatat cuti di absensi + yang cutinya disetujui tapi belum ada
-    // barisnya. Kalau orangnya ternyata tetap masuk, barisnya yang menang.
-    const izin  = absensiData.filter(a => ['izin','cuti'].includes(a.status)).length
-                + aktif.filter(k => !sudahAbsen.has(k.id) && cutiMap.has(k.id)).length
-    // Sisanya: belum absen sama sekali + yang ditandai tidak hadir. Keduanya
-    // disatukan supaya hadir + izin + belum selalu pas dengan total aktif.
-    const belum = Math.max(0, aktif.length - hadir - izin)
-    document.getElementById('hadirToday').textContent = hadir
-    document.getElementById('izinToday').textContent  = izin
-    document.getElementById('alphaToday').textContent = belum
-  }
+// ---- Dashboard BoD ----
+// Kartu statistik perusahaan + Perlu Perhatian, isinya sama dengan yang
+// dilihat HR.
+//
+// Datanya TIDAK diambil langsung dari tabel. BoD memang tidak punya hak baca
+// ke karyawan/absensi/pengajuan_cuti/sertifikasi, dan itu DISENGAJA supaya
+// gaji, NIK KTP, NPWP, alamat, dan kontak darurat karyawan tetap tertutup
+// baginya. Semuanya lewat satu fungsi database yang hanya mengembalikan
+// kolom seperlunya -- lihat sql/supabase-fase31.sql.
+async function renderDashboardBoD () {
+  const { data, error } = await sb.rpc('data_dashboard_bod', { p_tanggal: tanggalLokal() })
+  if (error) throw error
+  if (!data) throw new Error('Ringkasan BoD kosong')
+
+  const semuaAktif = data.aktif || []
+  const cutiSet    = new Set(data.cuti || [])
+
+  // Kartu statistik: direktur DIKELUARKAN, sama seperti query HR yang memakai
+  // .neq('role','bod'). Mereka tidak absen lewat HRIS -- kalau ikut dihitung,
+  // keduanya selamanya nangkring di "Belum Absen".
+  renderKartuStatistik(
+    semuaAktif.filter(k => k.role !== 'bod'),
+    data.absensi || [],
+    id => cutiSet.has(id)
+  )
+
+  // Perlu Perhatian: di sini direktur TIDAK dikeluarkan, persis seperti HR --
+  // kontrak dan ulang tahun mereka pun tetap perlu terpantau.
+  //
+  // Bentuk sertifikat disamakan dulu dengan hasil query HR (karyawan.nama_lengkap),
+  // supaya susunPengingat tidak perlu tahu dari mana datanya berasal.
+  const sert = (data.sertifikasi || []).map(x => ({
+    nama_sertifikat: x.nama_sertifikat,
+    tanggal_expired: x.tanggal_expired,
+    karyawan: { nama_lengkap: x.nama_karyawan }
+  }))
+  tampilkanPengingat(susunPengingat(semuaAktif, sert))
 }
 
 // ---- Render absensi ----
@@ -777,20 +835,32 @@ async function renderStatsHRAdmin () {
 // Mengangkat hal-hal yang mudah terlewat tapi berkonsekuensi: kontrak PKWT
 // yang mau/sudah habis (risiko berubah jadi PKWTT), sertifikat kedaluwarsa,
 // dan ulang tahun karyawan. Kartu hanya muncul bila memang ada isinya.
+// Pengambilan datanya dipisah dari penyusunan daftarnya. Alasannya: HR
+// membaca tabel langsung, sedangkan BoD tidak punya hak baca ke tabel itu dan
+// harus lewat fungsi database. Dengan dipisah begini, ATURANNYA tetap satu
+// -- yang berbeda cuma dari mana bahannya datang.
 async function loadPengingat () {
   if (!isAdmin) return
-  const kartu = document.getElementById('cardPengingat')
-  const daftar = document.getElementById('pengingatList')
-  if (!kartu || !daftar) return
+  const hariIni = tanggalLokal()
+  const [{ data: kar }, { data: sert }] = await Promise.all([
+    sb.from('karyawan')
+      .select('id, nama_lengkap, tanggal_lahir, tanggal_berakhir_kontrak')
+      .eq('status', 'aktif'),
+    sb.from('sertifikasi')
+      .select('id, nama_sertifikat, tanggal_expired, karyawan:karyawan_id(nama_lengkap)')
+      .not('tanggal_expired', 'is', null)
+      .lte('tanggal_expired', tambahHari(hariIni, 60))
+      .order('tanggal_expired')
+  ])
+  tampilkanPengingat(susunPengingat(kar, sert))
+}
 
+// Penyusun daftar. Murni: tidak menyentuh database, tidak menyentuh halaman.
+function susunPengingat (kar, sert) {
   const hariIni = tanggalLokal()
   const item = []
 
   // 1) Masa kontrak
-  const { data: kar } = await sb.from('karyawan')
-    .select('id, nama_lengkap, tanggal_lahir, tanggal_berakhir_kontrak')
-    .eq('status', 'aktif')
-
   ;(kar || []).forEach(k => {
     if (k.tanggal_berakhir_kontrak) {
       const sisa = selisihHari(hariIni, k.tanggal_berakhir_kontrak)
@@ -823,12 +893,6 @@ async function loadPengingat () {
   })
 
   // 3) Sertifikat kedaluwarsa / segera kedaluwarsa (60 hari)
-  const { data: sert } = await sb.from('sertifikasi')
-    .select('id, nama_sertifikat, tanggal_expired, karyawan:karyawan_id(nama_lengkap)')
-    .not('tanggal_expired', 'is', null)
-    .lte('tanggal_expired', tambahHari(hariIni, 60))
-    .order('tanggal_expired')
-
   ;(sert || []).forEach(s => {
     const sisa = selisihHari(hariIni, s.tanggal_expired)
     item.push({
@@ -841,7 +905,19 @@ async function loadPengingat () {
     })
   })
 
+  return item
+}
+
+// Penampil. Tombol "Buka" sengaja tidak digambar kalau halaman tujuannya
+// memang disembunyikan untuk peran ini -- BoD tidak punya menu Pelatihan,
+// jadi tombol ke sana hanya akan menuntunnya ke halaman tanpa isi.
+function tampilkanPengingat (item) {
+  const kartu = document.getElementById('cardPengingat')
+  const daftar = document.getElementById('pengingatList')
+  if (!kartu || !daftar) return
   if (!item.length) { kartu.style.display = 'none'; return }
+
+  const tersembunyi = (typeof MENU_SEMBUNYI_PERAN !== 'undefined' && MENU_SEMBUNYI_PERAN[peranSaya]) || []
 
   item.sort((a, b) => a.urut - b.urut)
   const perluTindak = item.filter(i => i.tingkat !== 'info').length
@@ -855,7 +931,7 @@ async function loadPengingat () {
         <b>${escHtml(i.judul)}</b>
         <div class="nag-sub ${i.tingkat}">${escHtml(i.sub)}</div>
       </div>
-      ${i.aksi ? `<button class="nag-aksi" onclick="go('${i.url}')">${i.aksi}</button>` : ''}
+      ${(i.aksi && tersembunyi.indexOf(i.url) === -1) ? `<button class="nag-aksi" onclick="go('${i.url}')">${i.aksi}</button>` : ''}
     </li>`).join('')
 
   kartu.style.display = ''
@@ -1108,7 +1184,8 @@ async function init () {
   document.getElementById('todayFull').textContent  = formatDate(now)
   document.getElementById('welcomeMsg').textContent = `${greetingByHour()}, ${karyw.nama_lengkap.split(' ')[0]}!`
 
-  isAdmin = karyw.role === 'hr_admin'
+  isAdmin   = karyw.role === 'hr_admin'
+  peranSaya = karyw.role || ''
   // BoD tidak absen, cuti, atau digaji lewat HRIS: kartunya disembunyikan.
   document.body.classList.toggle('role-bod', karyw.role === 'bod')
   renderQuickLinks(isAdmin)
@@ -1125,6 +1202,13 @@ async function init () {
     renderStatsHRAdmin().catch(e => console.warn('Statistik HR gagal dimuat:', e))
     renderStatsSayaHR()   // HR juga karyawan: hari kerja & sisa cutinya sendiri
     loadSaldoCuti()
+  } else if (karyw.role === 'bod') {
+    // Sengaja TIDAK memanggil renderStatsKaryawan: kartu "hari kerja & sisa
+    // cuti" miliknya sendiri tidak berlaku untuk BoD, dan kalau dipanggil
+    // kartunya akan menimpa kartu statistik perusahaan di #statsGrid.
+    // Tidak ditunggu, pola yang sama dengan HR: kalau gagal, kartunya saja
+    // yang kosong dan halaman tetap jalan.
+    renderDashboardBoD().catch(e => console.warn('Ringkasan BoD gagal dimuat:', e))
   } else {
     renderStatsKaryawan(karyw)
     loadSaldoCuti()
