@@ -22,3 +22,6 @@ Thumbs.db
 desktop.ini
 .DS_Store
 *.tmp
+
+# Catatan internal antar-chat. JANGAN di-commit: isi repo ikut tayang di Netlify.
+catatan/
