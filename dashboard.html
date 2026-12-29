@@ -240,6 +240,20 @@
 
     /* Quick Links */
     .quick-links { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; }
+    /* Saat kartu Akses Cepat dipindah jadi blok penuh (khusus BoD), tiga kolom
+       bawaan ikut melar jadi tombol raksasa. Biarkan jumlah kolomnya
+       menyesuaikan lebar layar supaya tetap padat.
+       BoD hanya punya 3 pintasan, jadi dibiarkan meregang tombolnya jadi
+       selebar 515px di layar 1920 -- bukan tombol lagi. Pakai lebar tetap
+       yang wajar dan rata kiri, seperti deretan pintasan.
+       HANYA di atas 1024px. Pada 1024px ke bawah .content-grid sudah jadi
+       satu kolom, jadi kartu ini memang SUDAH selebar layar hari ini dengan
+       3 kolom -- jangan diubah. Ambang 1025px sengaja dipasangkan dengan
+       @media (max-width: 1024px) di bawah. */
+    @media (min-width: 1025px) {
+      #cardAksesCepat.lebar .quick-links { display: flex; flex-wrap: wrap; }
+      #cardAksesCepat.lebar .quick-link  { flex: 0 0 170px; }
+    }
     .quick-link {
       display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 1.1rem 0.5rem;
       background: var(--bg); border-radius: 13px; text-decoration: none; cursor: pointer;
@@ -507,7 +521,7 @@
     </div>
 
     <!-- Content Grid -->
-    <div class="content-grid">
+    <div class="content-grid" id="gridKonten">
 
       <!-- Card Absensi Hari Ini -->
       <div class="card" id="cardAbsen">
@@ -544,7 +558,7 @@
       </div>
 
       <!-- Card Quick Links -->
-      <div class="card">
+      <div class="card" id="cardAksesCepat">
         <div class="card-header">
           <h3><svg class="ic" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Akses Cepat</h3>
         </div>
@@ -768,6 +782,38 @@ function renderKartuStatistik (aktif, absensiData, sedangCuti) {
   document.getElementById('hadirToday').textContent = hadir
   document.getElementById('izinToday').textContent  = izin
   document.getElementById('alphaToday').textContent = belum
+}
+
+// ---- Tata letak khusus BoD ----
+// Permintaan pengguna 29 Des 2026: Akses Cepat naik ke atas sebagai blok
+// penuh, Perlu Perhatian turun ke paling bawah.
+//
+// HANYA untuk BoD. HR dan karyawan biasa tidak disentuh -- susunan mereka
+// tetap seperti semula.
+//
+// Untuk BoD, tiga kartu lain di dalam .content-grid (Absensi Hari Ini,
+// Rekap, Aktivitas) sudah disembunyikan lewat CSS .role-bod, jadi setelah
+// Akses Cepat dikeluarkan, grid itu tinggal kosong dan tidak memakan
+// tempat.
+//
+// Dipindah lewat DOM, bukan dengan menulis ulang markup-nya di dua tempat.
+// Kalau markup-nya digandakan, suatu saat yang satu diubah dan yang lain
+// tertinggal.
+//
+// Aman dipanggil berkali-kali: insertBefore/appendChild pada simpul yang
+// sudah berada di posisi itu tidak mengubah apa pun.
+function aturTataLetakBoD () {
+  const utama  = document.querySelector('main.main-content')
+  const grid   = document.getElementById('gridKonten')
+  const akses  = document.getElementById('cardAksesCepat')
+  const nag    = document.getElementById('cardPengingat')
+  if (!utama || !grid || !akses || !nag) return
+
+  // Akses Cepat keluar dari kolom kanan, jadi blok penuh tepat di atas grid.
+  utama.insertBefore(akses, grid)
+  akses.classList.add('lebar')   // dipakai CSS supaya kolomnya tidak melar
+  // Perlu Perhatian turun ke paling bawah halaman.
+  utama.appendChild(nag)
 }
 
 async function renderStatsHRAdmin () {
@@ -1208,6 +1254,7 @@ async function init () {
     // kartunya akan menimpa kartu statistik perusahaan di #statsGrid.
     // Tidak ditunggu, pola yang sama dengan HR: kalau gagal, kartunya saja
     // yang kosong dan halaman tetap jalan.
+    aturTataLetakBoD()
     renderDashboardBoD().catch(e => console.warn('Ringkasan BoD gagal dimuat:', e))
   } else {
     renderStatsKaryawan(karyw)
