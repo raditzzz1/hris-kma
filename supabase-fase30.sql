@@ -1,0 +1,151 @@
+-- ============================================================
+-- FASE 30: Request Payment boleh diajukan tanpa bukti, asal ada alasannya
+-- Aman dijalankan ulang. Tidak mengubah data yang ada.
+-- Jalankan SEBELUM halaman barunya tayang.
+-- Sesudah ini JANGAN jalankan ulang fase26/fase27/fase29: aturannya akan kembali ke lama.
+-- ============================================================
+-- Bukti TRANSFER dari Finance tetap wajib.
+BEGIN;
+
+ALTER TABLE reimburse ADD COLUMN IF NOT EXISTS alasan_tanpa_bukti TEXT;
+ALTER TABLE reimburse DROP CONSTRAINT IF EXISTS reimburse_tanpa_bukti_check;
+ALTER TABLE reimburse ADD CONSTRAINT reimburse_tanpa_bukti_check
+  CHECK ((bukti = '[]'::JSONB) = (alasan_tanpa_bukti IS NOT NULL));
+
+CREATE OR REPLACE FUNCTION public.ajukan_reimburse (p JSONB)
+RETURNS TEXT                                          -- nomor pengajuan
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp AS $$
+DECLARE
+  v_uid     UUID := auth.uid();
+  v_hari    DATE := (NOW() AT TIME ZONE 'Asia/Jakarta')::DATE;
+  v_awalan  TEXT := 'RMB-' || to_char(NOW() AT TIME ZONE 'Asia/Jakarta', 'YYYY') || '-';
+  v_nama    TEXT;
+  v_email   TEXT;
+  v_divisi  TEXT;
+  v_nomor   TEXT;
+  v_id      UUID;
+  v_id_kirim UUID;
+  v_tanggal DATE;
+  v_x       JSONB;
+  v_rincian JSONB := '[]';
+  v_bukti   JSONB;
+  v_total   BIGINT := 0;
+  v_teks    TEXT;
+  v_rekening JSONB := '[]';
+  v_dibagi  BIGINT := 0;
+  v_role    TEXT;
+  v_alasan  TEXT := NULLIF(btrim(COALESCE(p ->> 'alasan_tanpa_bukti', '')), '');
+BEGIN
+  SELECT k.nama_lengkap, d.nama, k.role INTO v_nama, v_divisi, v_role
+    FROM karyawan k LEFT JOIN divisi d ON d.id = k.divisi_id
+   WHERE k.id = v_uid AND k.status = 'aktif';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Hanya karyawan aktif yang bisa mengajukan reimburse.';
+  END IF;
+
+  -- Satu per satu: nomor tak kembar, dan tombol yang terkirim dua kali
+  -- mengembalikan pengajuan yang sama.
+  PERFORM pg_advisory_xact_lock(hashtext('reimburse_nomor'));
+  v_id_kirim := (p ->> 'id_kirim')::UUID;
+  IF v_id_kirim IS NULL THEN RAISE EXCEPTION 'ID kirim kosong. Muat ulang halaman.'; END IF;
+  SELECT nomor INTO v_nomor FROM reimburse WHERE id_kirim = v_id_kirim AND karyawan_id = v_uid;
+  IF FOUND THEN RETURN v_nomor; END IF;
+
+  v_tanggal := (p ->> 'tanggal')::DATE;
+  IF v_tanggal IS NULL OR v_tanggal > v_hari THEN
+    RAISE EXCEPTION 'Tanggal belum diisi atau melewati hari ini.';
+  END IF;
+  IF length(btrim(COALESCE(p ->> 'keperluan', ''))) NOT BETWEEN 1 AND 1000 THEN
+    RAISE EXCEPTION 'Keperluan wajib diisi, maksimal 1000 karakter.';
+  END IF;
+  -- Halaman versi lama (sebelum fase27) belum mengirim daftar rekening.
+  IF jsonb_typeof(p -> 'rekening') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'Halaman ini sudah diperbarui. Muat ulang halaman, lalu isi lagi.';
+  END IF;
+  -- Satu alamat saja: koma dan spasi ditolak supaya tidak bisa menitipkan penerima lain.
+  v_email := lower(btrim(COALESCE(p ->> 'email', '')));
+  IF length(v_email) > 150 OR v_email !~ '^[^\s@,;<>"'']+@[^\s@,;<>"'']+\.[^\s@,;<>"'']{2,}$' THEN
+    RAISE EXCEPTION 'Email pemohon belum diisi atau tidak benar.';
+  END IF;
+
+  -- Rincian: total SELALU dihitung di sini, bukan diterima dari halaman.
+  IF jsonb_typeof(p -> 'rincian') IS DISTINCT FROM 'array'
+  OR jsonb_array_length(p -> 'rincian') NOT BETWEEN 1 AND 30 THEN
+    RAISE EXCEPTION 'Isi 1 sampai 30 rincian.';
+  END IF;
+  FOR v_x IN SELECT * FROM jsonb_array_elements(p -> 'rincian') LOOP
+    v_teks := btrim(COALESCE(v_x ->> 'deskripsi', ''));
+    IF length(v_teks) NOT BETWEEN 1 AND 200 THEN
+      RAISE EXCEPTION 'Deskripsi rincian wajib diisi, maksimal 200 karakter.';
+    END IF;
+    IF COALESCE(v_x ->> 'nominal', '') !~ '^[1-9][0-9]{0,11}$' THEN
+      RAISE EXCEPTION 'Nominal rincian harus angka bulat lebih dari 0.';
+    END IF;
+    v_total   := v_total + (v_x ->> 'nominal')::BIGINT;
+    v_rincian := v_rincian || jsonb_build_array(
+      jsonb_build_object('deskripsi', v_teks, 'nominal', (v_x ->> 'nominal')::BIGINT));
+  END LOOP;
+
+  -- Rekening tujuan: jumlah nominalnya harus pas dengan total, tidak lebih dan tidak kurang.
+  IF jsonb_array_length(p -> 'rekening') NOT BETWEEN 1 AND 10 THEN
+    RAISE EXCEPTION 'Isi 1 sampai 10 rekening tujuan.';
+  END IF;
+  FOR v_x IN SELECT * FROM jsonb_array_elements(p -> 'rekening') LOOP
+    IF length(btrim(COALESCE(v_x ->> 'bank', ''))) NOT BETWEEN 1 AND 60
+    OR length(btrim(COALESCE(v_x ->> 'nama_rekening', ''))) NOT BETWEEN 1 AND 100 THEN
+      RAISE EXCEPTION 'Bank dan nama pemilik rekening wajib diisi.';
+    END IF;
+    IF COALESCE(v_x ->> 'no_rekening', '') !~ '^[0-9]{5,25}$' THEN
+      RAISE EXCEPTION 'Nomor rekening harus 5 sampai 25 angka.';
+    END IF;
+    IF COALESCE(v_x ->> 'nominal', '') !~ '^[1-9][0-9]{0,12}$' THEN
+      RAISE EXCEPTION 'Nominal tiap rekening harus angka bulat lebih dari 0.';
+    END IF;
+    v_dibagi   := v_dibagi + (v_x ->> 'nominal')::BIGINT;
+    v_rekening := v_rekening || jsonb_build_array(jsonb_build_object(
+      'bank', btrim(v_x ->> 'bank'), 'no_rekening', v_x ->> 'no_rekening',
+      'nama_rekening', btrim(v_x ->> 'nama_rekening'), 'nominal', (v_x ->> 'nominal')::BIGINT));
+  END LOOP;
+  IF v_dibagi <> v_total THEN
+    RAISE EXCEPTION 'Jumlah transfer ke rekening harus sama dengan total pengajuan.';
+  END IF;
+
+  -- Tanpa bukti boleh, asal alasannya ditulis. Bila ada bukti, alasannya diabaikan.
+  IF p -> 'bukti' = '[]'::JSONB THEN
+    IF v_alasan IS NULL OR length(v_alasan) > 300 THEN
+      RAISE EXCEPTION 'Lampirkan bukti, atau tulis alasan tanpa bukti (maksimal 300 karakter).';
+    END IF;
+    v_bukti := '[]';
+  ELSE
+    v_alasan := NULL;
+    v_bukti  := public.periksa_bukti_reimburse(p -> 'bukti', v_uid, true);
+  END IF;
+
+  SELECT v_awalan || lpad((COALESCE(MAX(substr(nomor, length(v_awalan) + 1)::INT), 0) + 1)::TEXT, 4, '0')
+    INTO v_nomor FROM reimburse WHERE nomor LIKE v_awalan || '%';
+
+  INSERT INTO reimburse (nomor, id_kirim, karyawan_id, nama_pemohon, email_pemohon, divisi_pemohon, kategori,
+                         tanggal, keperluan, rincian, total, rekening, bukti, alasan_tanpa_bukti, status)
+  VALUES (v_nomor, v_id_kirim, v_uid, v_nama, v_email, v_divisi, p ->> 'kategori',
+          v_tanggal, btrim(p ->> 'keperluan'), v_rincian, v_total,
+          v_rekening, v_bukti, v_alasan,
+          -- Pengajuan Manager melewati tahap Manager/HR, asal BoD memang wajib menyetujui.
+          CASE WHEN v_role = 'manager' AND v_total >= public.batas_bod_reimburse() THEN 'menunggu_bod' ELSE 'menunggu' END)
+  RETURNING id INTO v_id;
+
+  INSERT INTO reimburse_riwayat (reimburse_id, aktor_id, aktor_nama, aksi)
+  VALUES (v_id, v_uid, v_nama, 'diajukan');
+  RETURN v_nomor;
+END;
+$$;
+
+COMMIT;
+
+-- Pemeriksaan: 1 baris, "anon" false, "login" true, "baru" true.
+SELECT p.proname AS fungsi,
+       has_function_privilege('anon', p.oid, 'EXECUTE')          AS anon,
+       has_function_privilege('authenticated', p.oid, 'EXECUTE') AS login,
+       p.prosrc LIKE '%alasan_tanpa_bukti%'                       AS baru
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE n.nspname = 'public' AND p.proname = 'ajukan_reimburse';

@@ -110,6 +110,7 @@
     .badge.dibayar    { background:#dcfce7; color:#166534; }
     .badge.ditolak    { background:#fee2e2; color:#991b1b; }
     .badge.dibatalkan { background:#e2e8f0; color:#475569; }
+    .badge.tanpa-bukti { background:#fff; color:#9a3412; border:1px solid #fdba74; }
     .inp { font-family:inherit; }
     .inp:focus-visible, button:focus-visible { outline:2px solid var(--bright); outline-offset:2px; }
     button:disabled { opacity:.55; cursor:not-allowed; }
@@ -234,12 +235,14 @@
 
         <h2 class="bagian">Bukti</h2>
         <div class="inp-row">
-          <div class="fg"><label for="jenisBukti">Jenis bukti *</label><select class="inp inp-full" id="jenisBukti"></select></div>
-          <div class="fg"><label for="berkas">Lampirkan bukti *</label>
+          <div class="fg"><label for="jenisBukti">Jenis bukti</label><select class="inp inp-full" id="jenisBukti"></select></div>
+          <div class="fg"><label for="berkas">Lampirkan bukti</label>
             <input class="inp inp-full" id="berkas" type="file" accept="image/jpeg,image/png,application/pdf" multiple></div>
         </div>
         <div class="fg"><p class="ket" style="margin-top:0">Pilih jenisnya dulu, lalu berkasnya. Untuk jenis lain, ulangi langkah yang sama. JPG, PNG, atau PDF, maksimal 10 berkas dan 5 MB per berkas.</p>
           <ul class="berkas" id="daftarBerkas"></ul></div>
+        <div class="fg" id="blokTanpaBukti"><label for="alasanBukti">Tidak ada bukti? Tulis alasannya</label><input class="inp inp-full" id="alasanBukti" maxlength="300" placeholder="Contoh: Parkir tanpa struk">
+          <p class="ket">Wajib diisi kalau tidak melampirkan bukti. Manager, BoD, dan Finance bisa membacanya.</p></div>
 
         <h2 class="bagian">Transfer ke</h2>
         <div id="rekening"></div>
@@ -295,7 +298,7 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 const { createClient } = supabase
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
 
-// Aturan sebenarnya (hak, status, total) ada di database: supabase-fase26.sql + fase27.
+// Aturan sebenarnya (hak, status, total) ada di database: supabase-fase26.sql sampai fase30.
 // Pemeriksaan di halaman ini hanya supaya pesan salahnya muncul lebih cepat.
 const el = id => document.getElementById(id)
 const BUCKET = 'bukti-reimburse'
@@ -416,6 +419,7 @@ function pemilihBerkas(idInput, idDaftar, denganJenis, pesan) {
       ? `<select class="inp inp-sm" data-jenis="${i}" aria-label="Jenis bukti ${escHtml(b.nama)}">` + opsiJenis(b.jenis) + '</select>' +
         (b.jenis === 'lain' ? `<input class="inp inp-sm" data-lain="${i}" maxlength="60" placeholder="Contoh: Struk tol" aria-label="Tulis jenis bukti" value="${escHtml(b.lain)}">` : '')
       : '') + `<button type="button" class="btn-sm del" data-buang="${i}">Hapus</button></li>`).join('')
+    if (denganJenis) el('blokTanpaBukti').hidden = isi.length > 0
   }
   el(idInput).addEventListener('change', async function () {
     const pilih = [...this.files], jenis = denganJenis ? el('jenisBukti').value : ''
@@ -475,7 +479,7 @@ function cariSalah(d) {
   if (!d.keperluan) return [el('keperluan'), 'Keperluan belum diisi.']
   const i = d.rincian.findIndex(x => !x.deskripsi || !x.nominal)
   if (i >= 0) return [el('rincian').children[i].querySelector(d.rincian[i].deskripsi ? '.n' : '.d'), `Rincian ke-${i + 1} belum lengkap.`]
-  if (!bukti.isi.length) return [el('berkas'), 'Lampirkan minimal satu bukti.']
+  if (!bukti.isi.length && !d.alasan_tanpa_bukti) return [el('alasanBukti'), 'Lampirkan bukti, atau tulis alasannya kalau tidak ada.']
   const jk = bukti.jenisKosong()
   if (jk) return [jk, 'Jenis bukti belum dipilih atau diisi.']
   for (const [n, x] of d.rekening.entries()) {
@@ -491,7 +495,8 @@ function cariSalah(d) {
 el('formR').addEventListener('submit', async function (e) {
   e.preventDefault()
   const d = { id_kirim: idKirim, kategori: el('kategori').value, tanggal: el('tanggal').value, keperluan: el('keperluan').value.trim(),
-    rincian: bacaRincian(), rekening: bacaRekening(), email: el('email').value.trim() }
+    rincian: bacaRincian(), rekening: bacaRekening(), email: el('email').value.trim(),
+    alasan_tanpa_bukti: bukti.isi.length ? '' : el('alasanBukti').value.trim() }
   const salah = cariSalah(d)
   if (salah) { pesanForm(salah[1], 'galat'); salah[0].focus(); return }
   const tombol = el('btnKirim')
@@ -512,7 +517,7 @@ el('formR').addEventListener('submit', async function (e) {
 function kosongkan(terpakai) {
   idKirim = crypto.randomUUID(); bukti.kosongkan(terpakai)
   while (el('rekening').children.length > 1) el('rekening').lastChild.remove()
-  el('kategori').value = ''; el('tanggal').value = ''; el('keperluan').value = ''
+  el('kategori').value = ''; el('tanggal').value = ''; el('keperluan').value = ''; el('alasanBukti').value = ''
   el('rincian').textContent = ''
   tambahRincian()
 }
@@ -590,6 +595,7 @@ function gambarTab() {
 el('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tabAktif = b.dataset.tab; gambarTab(); gambarDaftar() } })
 
 const lencana = s => `<span class="badge ${STATUS[s] ? s : ''}">${escHtml(STATUS[s] || s)}</span>`
+const TANPA_BUKTI = '<span class="badge tanpa-bukti">Tanpa bukti</span>'
 function gambarDaftar() {
   if (tabAktif === 'form') return
   const q = el('cari').value.trim().toLowerCase(), s = tabAktif === 'proses' ? '' : el('saring').value
@@ -606,7 +612,7 @@ function gambarDaftar() {
       <td><div>${escHtml(r.nama_pemohon)}<div class="kecil">${escHtml(r.divisi_pemohon || '')}</div></div></td>
       <td><div>${escHtml(r.keperluan.length > 80 ? r.keperluan.slice(0, 80) + '…' : r.keperluan)}<div class="kecil">${escHtml(KATEGORI[r.kategori] || r.kategori)}</div></div></td>
       <td class="angka">${rp(r.total)}</td>
-      <td>${lencana(r.status)}</td>
+      <td>${lencana(r.status)}${r.bukti.length ? '' : '<div style="margin-top:.3rem">' + TANPA_BUKTI + '</div>'}</td>
       <td><button class="btn-sm" type="button" data-detail="${escHtml(r.id)}">Lihat</button></td>
     </tr>`).join('')
     : `<tr class="empty-row"><td colspan="6">${q || s ? 'Tidak ada pengajuan yang cocok.' : tabAktif === 'proses' ? 'Tidak ada yang perlu diproses.' : 'Belum ada pengajuan.'}</td></tr>`
@@ -635,7 +641,7 @@ async function bukaDetail(id) {
     ['Transfer ke', r.rekening.map(x => '<div class="rek-baris">' + escHtml(x.bank) + ' <span class="rek">' + escHtml(x.no_rekening) + '</span>\na.n. ' + escHtml(x.nama_rekening) +
       (r.rekening.length > 1 ? '\nNominal <span class="rek angka">' + rp(x.nominal) + '</span>' : '') + '</div>').join('')],
     ['Email pemohon', escHtml(r.email_pemohon || '')],
-    ['Bukti', r.bukti.map(tombolBukti).join(' ')], ['Bukti transfer', '<span id="buktiTransfer"></span>'],
+    ['Bukti', r.bukti.length ? r.bukti.map(tombolBukti).join(' ') : TANPA_BUKTI + '\nAlasan: ' + escHtml(r.alasan_tanpa_bukti)], ['Bukti transfer', '<span id="buktiTransfer"></span>'],
     ['Riwayat', '<span id="riwayat">Memuat…</span>']]
   el('detailIsi').innerHTML = isi.map(x => `<dt>${x[0]}</dt><dd>${x[1]}</dd>`).join('')
 
