@@ -36,7 +36,9 @@ Employee Self-Service (ESS) per akun.
 
 ## 2. Setup Supabase (sekali saja)
 1. Buat project di [supabase.com](https://supabase.com) (free tier cukup).
-2. Buka **SQL Editor → New Query**, jalankan file `.sql` **berurutan**:
+2. Buka **SQL Editor → New Query**, jalankan file `.sql` **berurutan**.
+   Semua berkas `.sql` ada di folder **`sql/`** (sengaja dipisah dari folder utama
+   supaya tidak bisa dibuka dari internet — lihat `netlify.toml`):
    1. `supabase-setup.sql`  (tabel inti, RLS, dll)
    2. `supabase-fase2.sql`  (trigger karyawan baru)
    3. `supabase-fase4.sql`  (cuti)
@@ -111,7 +113,7 @@ Setelah online, beri URL ke karyawan. Pastikan domain hosting **HTTPS**
 ---
 
 ## 7. Uji sebelum onboarding
-Lihat **[CHECKLIST-UJI-ROLE.md](CHECKLIST-UJI-ROLE.md)** — uji per role
+Lihat **[dok/CHECKLIST-UJI-ROLE.md](dok/CHECKLIST-UJI-ROLE.md)** — uji per role
 (HR Admin / Karyawan) termasuk absensi, izin absen luar, lembur, dan responsif HP.
 
 ---

@@ -1,0 +1,39 @@
+# Menutup berkas yang bukan bagian aplikasi dari internet.
+#
+# Alasannya: semua yang di-push ikut tayang di hris-kma.netlify.app. Berkas .sql
+# memperlihatkan seluruh susunan database, aturan hak akses per baris, dan isi
+# fungsi pengaman. Itu peta jalan untuk orang yang ingin mencari celah.
+#
+# "force = true" WAJIB. Tanpa itu Netlify tetap menyajikan berkas yang benar-benar
+# ada di folder dan mengabaikan aturan ini.
+#
+# Sengaja TIDAK ada bagian [build] di sini. Situs ini tayang tanpa perintah build;
+# menambahkannya berisiko membuat penayangan gagal, sedangkan aturan di bawah
+# hanya menyentuh alamat yang disebut dan tidak menyentuh halaman HRIS sama sekali.
+#
+# Menambah berkas .sql baru: taruh di folder sql/, jangan di folder utama.
+# Berkas .sql di folder utama TIDAK tertutup aturan ini.
+
+[[redirects]]
+  from   = "/sql/*"
+  to     = "/404.html"
+  status = 404
+  force  = true
+
+[[redirects]]
+  from   = "/dok/*"
+  to     = "/404.html"
+  status = 404
+  force  = true
+
+[[redirects]]
+  from   = "/apps-script/*"
+  to     = "/404.html"
+  status = 404
+  force  = true
+
+[[redirects]]
+  from   = "/README.md"
+  to     = "/404.html"
+  status = 404
+  force  = true
